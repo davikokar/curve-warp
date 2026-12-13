@@ -1,0 +1,104 @@
+# Curve Warp | Deformation algorithms
+
+Revision 1.0 · 13 December 2026 · Experimental design for [Curve Warp](prd.md)
+
+The first implementation should solve a shared constrained displacement field on a triangular grid. Compare rigid Moving Least Squares (MLS) using the same source features, target correspondences, renderer and error measures. Choose a production solver only after testing representative photographs.
+
+## 1. Coordinate contract
+
+Use double precision in original image pixels. The image domain extends from (0,0) to (W,H), with pixel centers at (i+0.5,j+0.5). X increases rightward, Y downward. Proposed positive angles rotate clockwise. Keep the screen transform separate. Include layer origin in document conversions. Define normalized positions as (x/W,y/H).
+
+The forward map F(p) = p + D(p) sends original positions to preview positions. The renderer samples through its inverse. An ordinary binding on the preview at position q stores S = F⁻¹(q) and T = q. On the original it stores S = p and T = F(p). Verify the entire active mapping remains unchanged at bind, especially if mesh refinement or automatic influence changes the system. Preserve the previous solution until an edit if necessary.
+
+## 2. Curve operations
+
+1. Store piecewise cubics and straight segments. Split a cubic with de Casteljau subdivision to preserve geometry. Maintain a source parameter for every correspondence across target edits.
+2. Build a length lookup by adaptive subdivision. Measure tolerance in original pixels. Preserve user-specified reference positions and endpoints. Use independent, denser samples for acceptance.
+3. For best fit, compute the centroid and covariance of uniform arc-length samples. The principal eigenvector gives line direction. Orient it consistently from start to end. For near-isotropic data require a reference direction. Reject degenerate coincident references.
+4. Fixed-angle minimum squared placement uses a line through the centroid. For two references use their line. For relative rotation first fit, then rotate around the pivot. For partial edits preserve unselected portions outside the explicit transition.
+5. Perpendicular projection sends p to c + u·((p−c)ᵀu) for unit direction u and line point c. Detect nonmonotone or collapsed progression. Offer proportional arc-length correspondence between oriented endpoints instead. A total-length option may conflict with pinned endpoints.
+6. Apply Strength once to requested displacement. Effective destination = S + k(T−S), k in [0,2]. Reset fixes the curve in its original geometry. Disable removes its equations.
+
+Magnetic and Fit to Edge should share the edge cost model. Compare local gradient strength, direction continuity and cursor distance inside the search radius. Keep pinned samples fixed. Show uncertainty when competing paths have similar costs. Simplify after tracing with a separately controlled geometric tolerance.
+
+## 3. Mesh and constraints
+
+Start with a regular grid and consistent diagonal convention. Include the true final row and column. Store vertex coordinates in full-resolution pixels at every preview level. Use local refinement near strong curvature, mask boundaries and unresolved constraint residuals.
+
+For a sample p inside source triangle (a,b,c), compute barycentric weights λ summing to one. Insert a row in C with up to three nonzeros. The constraint is λ₁Dₐ + λ₂Dᵦ + λ₃D𝚌 = T(p)−p. A protected position has right-hand side zero. Split or refine at critical intersections. A linked intersection must use one consistent destination.
+
+### Constraint analyzer
+
+- Keep provenance from each equation to curve, section and user action. Consolidate coincident equal requests. Report inconsistent coincident destinations before factorization.
+- After eliminating fixed values, test rows with zero free coefficients. Drop satisfied rows and report nonzero residuals.
+- Multiple samples within one triangle describe an affine map with only three local degrees of freedom per component. Avoid oversampling as independent hard equations. Test independent rows, check omitted samples, refine where the piecewise affine space is inadequate.
+- Distinguish insufficient mesh resolution, dependent equations, unanchored null modes, contradictory targets and numerical failure. A singular factorization alone cannot identify the cause.
+- Keep the last valid solution. Never silently turn hard constraints into penalties.
+
+### Influence and protection
+
+For local correction, build the union of active support regions. Pin the exterior. Preserve exact original pixels outside that union. Global mode removes the radius cutoff. Apply fixed image boundaries separately. Determine Side A/B from oriented tangents, keep side assignment stable through editing and handle endpoint caps explicitly.
+
+For normalized distance t clamped to [0,1], use smooth weight 1−3t²+2t³ or linear 1−t. For Gaussian use a normalized truncated profile with zero at the cutoff. Interpolate the radii along arc length. Treat falloff as a preference in overlaps. A union of domains alone cannot enforce each curve's independent influence. Test a weighted displacement prior and verify distant constraints remain unchanged. Validate each profile on an isolated straight translation before accepting it.
+
+Pin all geometry needed to keep Fixed regions unchanged. Copy protected pixels exactly and verify continuity at mask edges. Feather outside the protected core. Warn if a movable hard constraint conflicts with protection.
+
+## 4. Initial numerical formulation
+
+Let D contain X and Y displacement columns. L is a discrete Laplace operator. For an irregular mesh use stiffness K and positive lumped mass M with Q = KᵀM⁻¹K. The uniform reference harness uses Q = LᵀL on the free grid. Document boundary treatment because it changes the solution.
+
+Minimize ½ tr(DᵀQD) subject to CD = B. Optional weighted soft rows R with desired displacements U add RᵀWR to Q and RᵀWU to the right-hand side G. Eliminate fixed values consistently before solving.
+
+$$
+\begin{bmatrix}Q&C^T\\ C&0\end{bmatrix}
+\begin{bmatrix}D\\\Lambda\end{bmatrix}
+=
+\begin{bmatrix}G\\B\end{bmatrix}
+$$
+
+The matrix is symmetric indefinite. Use sparse LU first, or an indefinite solver with appropriate pivoting. Positive-definite Cholesky requires a verified reduced formulation. Check finite results, scaled numerical residuals and full-resolution geometric errors independently.
+
+| Change | Minimum work if preconditions hold |
+|---|---|
+| Target positions only | Reuse factors and solve two right-hand sides |
+| Same nonzero pattern, new coefficients | Repeat numerical factorization, reuse supported symbolic analysis |
+| Topology, constraint support or active-domain change | Rebuild and analyze |
+| Pan, zoom or overlay change | Redraw only unless preview resolution changes |
+
+Automatic radius, correspondence or active validity constraints may change the matrix even during dragging. Cache by actual matrix inputs. Cancel stale jobs and discard results from old generations.
+
+## 5. Geometry validity and rendering
+
+For source and destination triangle edge matrices P and Qₜ, compute J = QₜP⁻¹. Reject singular source elements, nonfinite values, inverted or nearly collapsed destination elements. Use det(J) for signed area ratio and singular values for local stretching and anisotropy. Test boundary self-intersections and nonadjacent overlap where global injectivity is unproven. Positive area alone is insufficient for arbitrary boundaries.
+
+If a valid solution cannot be found, keep the last valid preview. Offer explicit influence adjustment. An invertibility-aware method may rescue valid targets that a bending-only solver overshoots. Never silently shorten the requested motion.
+
+Rasterize destination triangles into output tiles with a consistent edge ownership rule. Map destination barycentric coordinates to original vertices, then sample the immutable original exactly once. Use inverse footprint filtering for compression. Define alpha handling, clipping and rounding explicitly. Bypass interpolation for identity and unchanged regions. Never bake overlays into pixels.
+
+## 6. Evidence and limitations
+
+Earlier synthetic checks in the design discussion gave 7.78 px movement at a protected point under additive falloff and zero under a joint one-dimensional solve. Stronger displacement produced nine inverted intervals despite exact constraint positions. A separate 2D test used only vertical displacement and curve-aligned rows. At 64 px spacing its intermediate maximum error was 0.051 px. These historical observations are illustrative. The included benchmark below tests a different system.
+
+### Local reference run · 13 December 2026
+
+Run `python benchmarks/reference_solver.py` from the project root. Python 3.11, NumPy 1.23.5, SciPy 1.13.0, SuperLU, one OpenBLAS thread requested. Grid spacing approximates 128, 64 and 32 px on the R5 photograph. Outer vertices are fixed. Each sampled triangle uses weights 0.5, 0.3, 0.2. Timings exclude rendering, geometry validation and image transfer. One factorization per configuration, one warm-up then 30 two-column solves. Times in milliseconds.
+
+| Grid | Free vertices | Rows in C | Ordering | Factor | Solve median | Solve p95 |
+|---|---:|---:|---|---:|---:|---:|
+| 65 × 44 | 2,646 | 20 | MMD_AT_PLUS_A | 13.13 | 0.81 | 1.01 |
+| 65 × 44 | 2,646 | 20 | COLAMD | 14.95 | 0.44 | 0.51 |
+| 129 × 87 | 10,795 | 100 | MMD_AT_PLUS_A | 258.40 | 5.65 | 6.02 |
+| 129 × 87 | 10,795 | 100 | COLAMD | 87.62 | 3.53 | 3.84 |
+| 257 × 172 | 43,350 | 250 | MMD_AT_PLUS_A | 5,995.43 | 47.70 | 48.80 |
+| 257 × 172 | 43,350 | 250 | COLAMD | 673.61 | 20.22 | 20.52 |
+
+Maximum absolute component residual at constrained samples was below 2 × 10⁻¹³ px. This measures algebraic agreement only. The fixture does not test curve accuracy between samples, image quality, CSparse.NET speed or peak memory. The variable constraint count confounds comparisons across sizes. Compare orderings within a row size.
+
+Begin the interactive trial at 64 px, refine after release and validate on the final mesh. The 32 px reference exceeded the provisional 10 ms solve allocation even with COLAMD. Benchmark representative intersecting and clustered curves, including fixed constraint counts, then gate larger 176k and 700k stress cases on memory estimates.
+
+## 7. Alternatives and evidence
+
+- [Schaefer, McPhail and Warren, MLS](https://people.engr.tamu.edu/schaefer/research/mls.pdf) and [Kanamori et al., wide-angle correction](https://kanamori.cs.tsukuba.ac.jp/publications/sccg2011/sccg2011_kanamori.pdf) motivate a rigid MLS comparison. Check line residuals and folds explicitly.
+- [Mixed finite elements](https://igl.ethz.ch/projects/mixed-fem/mixed-finite-elements-sgp-2010-jacobson-et-al.pdf) informs energy discretization. Compare ARAP on architecture if windows shear excessively.
+- [Locally injective mappings](https://doi.org/10.1111/cgf.12179) and [bounded distortion](https://www.cs.jhu.edu/~misha/ReadingSeminar/Papers/Lipman12.pdf) inform validity-preserving alternatives.
+- Keep additive falloff as a negative control and global thin plate splines as a smoothness reference. Compare the same traces, masks and sampling kernels across candidates.

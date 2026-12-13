@@ -1,0 +1,39 @@
+# Curve Warp | Agent instructions
+
+Project `photoshop-cs6-addin` provides interactive curve-based photographic correction for Adobe Photoshop CS6 x64. Write code, tests, documentation and interface text in English.
+
+## Read by task
+
+- [Glossary](glossary.md) for shared domain language. Add significant new concepts here.
+- [Product requirements](docs/prd.md) for behavior, requirement IDs, scope, acceptance and releases.
+- [Technology stack](docs/tech-stack.md) before changing dependencies, build settings or host integration.
+- [Architecture](docs/architecture.md) before changing module boundaries, session state or IPC.
+- [Algorithms](docs/algorithms.md) for geometry, solvers, validation, resampling and benchmarks.
+
+Load additional design, testing, conventions and decision records when relevant and available. Keep this file under 300 lines. Put detailed decisions in focused documents.
+
+## Product invariants
+
+1. Draw and refine an unbound curve without deforming the image. Bind with no visible change. Preserve source geometry except through Edit Source.
+2. Reshape or straighten the target. Solve compatible enabled constraints together. Preserve protected geometry and detect conflicts and foldovers before Apply.
+3. Preview and render from the immutable original. Perform a single final resampling. Preserve identity, unchanged pixels, supported depth, alpha and color profiles.
+4. Cancel and failures must leave Photoshop content intact. Test with disposable copies only.
+5. Keep the engine usable without Photoshop or WPF. Verify CS6 APIs on the target host. Treat untested architecture and performance choices as provisional.
+
+## Development workflow
+
+- Inspect relevant code and docs first. Keep changes scoped and independently verifiable. Preserve existing user edits.
+- Make ordinary implementation decisions autonomously. Record assumptions and unresolved compatibility questions.
+- Separate geometry, numerical providers, image sampling, editing state and host operations. Specify coordinates, units, tolerances, ownership and cancellation semantics.
+- Prefer small testable components. Avoid speculative abstractions, unnecessary dependencies and unrelated refactoring.
+- Trace behavioral changes to stable PRD IDs. Update tests and documentation together. Report verification and limitations.
+- When parallel work is authorized, use independent ownership and isolated worktrees where appropriate.
+- Keep secrets, SDKs, original photos, temporary buffers and private test content out of version control. Respect third-party licensing. Do not install software, modify Photoshop, discard changes, commit or push without authorization.
+
+## Commands and evidence
+
+Run `python benchmarks/reference_solver.py` from the root with NumPy and SciPy for the synthetic sparse reference experiment. It measures constrained solves only.
+
+The application is at the documentation and prototype stage. No .NET solution or native build commands have been validated. Add verified build, test, benchmark, packaging and installation commands as each becomes available.
+
+Use synthetic patterns, realistic photographs and adverse geometry. Test identity, correspondence, simultaneous constraints, interpolation, boundaries, cancellation and repeated editing. Record environment, accuracy and memory alongside timings. Do not claim a host test based on an independent numerical experiment.

@@ -1,0 +1,119 @@
+# Curve Warp | Software architecture
+
+Revision 1.0 · 13 December 2026 · Proposed for the two v0.1 prototypes
+
+[Product requirements](prd.md) · [Technology choices](tech-stack.md) · [Deformation mathematics](algorithms.md) · [Vocabulary](../glossary.md)
+
+## 1. Process boundaries
+
+The native x64 filter owns the Photoshop contract. An independent desktop executable owns interaction, computation and rendering. A script or automation adapter prepares document changes such as duplicating a layer. The same editor must launch with a standalone image source.
+
+```mermaid
+flowchart TD
+  Host["Photoshop CS6"] --> Auto["Optional automation"]
+  Auto --> Adapter["CurveWarp.8bf"]
+  Host --> Adapter
+  Adapter <-->|"Control pipe"| Bridge["Managed host session"]
+  Adapter <-->|"Pixel maps"| Buffers["Input and output buffers"]
+  Bridge --> App["Editing session"]
+  File["Standalone file"] --> App
+  UI["WPF and SkiaSharp"] <--> App
+  App --> Store["Sessions and presets"]
+  App --> Geometry["Curves and constraints"]
+  Geometry --> Solver["Sparse solver adapter"]
+  Solver --> Valid["Mapping validation"]
+  Valid --> Renderer["Tile renderer"]
+  Buffers <--> Renderer
+```
+
+## 2. Ownership and dependency rules
+
+| Logical module | Owns | Allowed dependencies |
+|---|---|---|
+| Core | Pixel descriptors, IDs, immutable values, results | Base runtime |
+| Geometry | Cubics, projection, triangulation, spatial queries | Core |
+| Deformation | Constraint analysis, active mesh, mapping and validity | Core, Geometry, numerical interfaces |
+| Numerics.CSparse | Provider conversion, factor lifetime and solver diagnostics | Numerical interfaces and CSparse |
+| Imaging | Pixel access, inverse sampling, tiles and boundary policies | Core and read-only mapping contract |
+| Application | Commands, history, cancellation, preview revisions and commit | Domain interfaces |
+| Persistence | Schema, migration, validation and atomic replacement | Core and session DTOs |
+| Desktop | View models, input, display and composition | Application and selected adapters |
+| IPC and Photoshop | Protocol and mapped-buffer lifetimes | Core and Windows IPC |
+| Native plugin | Host callbacks, pixel exchange and host result codes | Adobe SDK and Windows |
+
+Start with these as logical boundaries. Split assemblies when testing or deployment needs justify it. Never expose Adobe, WPF, Skia or numerical provider types through engine contracts. Future CLI and Python clients use the headless application services.
+
+## 3. Session model
+
+An EditingSession references an immutable OriginalImage and document descriptor. Its serializable state contains curve IDs, source and target cubics, correspondence knots, enabled and locked states, protection, groups, influence, reference points, pivot, strength, output settings and explicit links. Separate view state from geometry. Derived meshes, factors, GPU objects, process handles and temporary paths are disposable caches.
+
+Each command produces a revision. Pointer-down begins a transaction, drag events update provisional state, pointer-up records one undo command and Escape restores its initial state. Store geometry deltas and changed mask tiles. Keep the latest valid mapping separate from any invalid draft. Block Apply while the displayed solution is stale or the draft has errors.
+
+Binding in preview coordinates uses the accepted inverse mapping. Reject untraceable regions rather than selecting an arbitrary source. Edit Source shows original pixels, preserves the requested target and validates before accepting. A changed source or correspondence invalidates affected equations.
+
+## 4. Native interaction protocol
+
+1. Inspect host mode, depth, selection, layer extent, origin, channels and large-coordinate support. Reject unsupported configurations before starting. Initially exercise an unselected opaque raster layer. Test masks and transparency separately.
+2. Create session-unique, user-restricted pipe and memory mappings. Copy requested input tiles into a stable read-only editor view. Retain host pointers only within their documented lifetime.
+3. Launch the editor from its known installation path. Negotiate protocol version and session ID. Transfer a bounded descriptor containing dimensions, stride, pixel format, channel order, sample maximum, alpha semantics, profile reference, origins and mapped lengths.
+4. Validate sizes with checked arithmetic, verify map access, reject mismatched versions and refuse stale session IDs. Keep control messages separate from pixels. Use a handshake deadline and process-exit monitoring. Do not expire a healthy session because the photographer is inactive.
+5. Keep host UI responsive using supported host callbacks. Forward cancellation and progress. Invoke Photoshop APIs only in their supported calling context.
+6. On Apply, freeze the accepted revision, validate full resolution and render into a distinct output map. Publish Ready only after all writes finish. Verify revision, dimensions, completion and buffer bounds before returning pixels.
+7. Acknowledge consumption before releasing shared resources. Handle cancel, process failure or pipe loss by aborting the filter. Verify host rollback even for a failure during tile transfer. If the automation wrapper created a temporary layer or document, restore the prior state.
+
+```mermaid
+sequenceDiagram
+    participant H as Photoshop
+    participant P as Filter
+    participant E as Editor
+    H->>P: Start filter
+    P->>E: Hello and input descriptor
+    E-->>P: Session accepted
+    loop During editing
+        E-->>P: State or progress
+    end
+    alt Valid Apply
+        E->>P: Ready with revision
+        P->>P: Validate output
+        P->>H: Return tiles
+        P-->>E: Consumed
+    else Cancel or failure
+        P->>H: Abort and restore
+    end
+```
+
+A filter writes within its host-supplied output contract. New Layer, Merged Visible, New Document and output resizing require host orchestration or a separate export path. Auto Crop must not silently resize the host. Smart Filter persistence remains experimental.
+
+## 5. Interactive computation
+
+The UI thread captures input and schedules immutable snapshots. A bounded latest-request queue coalesces pointer movement. Issue cancellation when superseded. A solver that cannot interrupt must finish off the UI thread. Discard stale results by revision and dispose obsolete buffers only after active readers finish.
+
+Separate preparation from repeated solves. A prepared system owns the variable ordering, source sampling, sparse coefficients and factorization. Reuse only when the inputs described in [the cache table](algorithms.md) agree. Serialize access per factorization unless the provider guarantees concurrent solves. Return constrained and intermediate residuals, triangle diagnostics, affected curve IDs and performance counters.
+
+For a 45 MP photograph, trial a roughly 64 px preview mesh. After release, refine areas of curvature and the visible 100% region. Recompute globally where constraint coupling requires it. Apply always evaluates the final mapping against the original pixels. Compare full-resolution output with the refined preview.
+
+## 6. Memory and image integrity
+
+Two tightly packed 8192 × 5464 RGB16 maps require about 512 MiB combined. Track actual strides, alpha, tiles, mapped pages, solver factors and unmanaged allocations separately. Reserve space for the final render before accepting Apply. Do not allocate a full displacement image when triangle sampling suffices. Bound parallel tile work and release old factorizations before constructing very large replacements where possible.
+
+Use the declared host sample maximum. Confirm the expected 0–32768 range with ramps. Keep native input unchanged and bypass numeric conversion wherever exact identity is required. Compare pixel values and profile metadata after a complete host round trip.
+
+## 7. Persistence, recovery and privacy
+
+Proposed archive entries are manifest.json, curves.json and masks/<id>.bin. Version the schema independently from the application. Store source dimensions, orientation, profile identity and local fingerprint. Presets may omit source binding and masks. Do not embed original photographs by default.
+
+Limit entry counts, sizes and expansion. Validate finite coordinates, references and supported schema before replacing state. Reject unsafe paths and duplicate IDs. Save to a sibling temporary file, validate and replace atomically where supported. Recovery checkpoints preserve the last valid state. Never log image bytes. Keep operation offline.
+
+## 8. Integration acceptance
+
+| Trial | Observable evidence required |
+|---|---|
+| Host discovery | CS6 lists the x64 filter and reports correct dimensions and depth |
+| Round trip | Identity byte comparison, inversion, Undo and Cancel on disposable 8/16-bit documents |
+| Standalone | Two constrained features and one protected curve work without Photoshop |
+| IPC | Kill editor during editing and while producing output. Host remains usable with original content |
+| Automation | Apply retains one corrected copy. Cancel restores layer stack, selection and active layer. Record history behavior |
+| Large image | Verify 45 MP and width above 32,767, including row strides and offsets |
+| Fidelity | Compare rendered tiles at seams, boundaries, transparent edges and protected regions |
+
+Record test evidence before calling any integration verified. No plugin was installed or executed during preparation of this document.

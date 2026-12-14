@@ -117,6 +117,8 @@ Use these terms in the [PRD](docs/prd.md), user interface, code and tests. A can
 | Preview / Full Resolution | Interactive display dimensions / original image dimensions. |
 | Host Application | Adobe Photoshop CS6. |
 | Add-in | Overall integration product. The filter is one component. |
+| PiPL | Plug-in Property List, the resource describing a filter and its entry point to Photoshop. |
+| Active Channels | Planes exposed to a filter for the current operation. The count can differ from the document's full channel inventory. |
 | Photoshop Document | Image document open in the host. |
 | Active Layer | Currently selected layer targeted for processing. |
 | Viewport | Visible part of the canvas. |

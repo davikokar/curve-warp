@@ -116,4 +116,4 @@ Limit entry counts, sizes and expansion. Validate finite coordinates, references
 | Large image | Verify 45 MP and width above 32,767, including row strides and offsets |
 | Fidelity | Compare rendered tiles at seams, boundaries, transparent edges and protected regions |
 
-Record test evidence before calling any integration verified. No plugin was installed or executed during preparation of this document.
+The [PoC A log](poc-a.md) records CS6 discovery, metadata, exact identity, inversion, immediate Undo and pre-transfer Cancel on two flat RGB8/16 fixtures. Rollback during transfer and the remaining integration trials are pending.

@@ -8,7 +8,7 @@ Use a small native Photoshop adapter and a separate C# editor. Prove image excha
 
 Read-only inspection of this workstation found Photoshop CS6 (64 Bit) 13.0.1, its Plug-ins directory, Visual Studio 2022 Community with MSVC 14.44.35207, and .NET SDKs 6.0.428, 9.0.306 and 9.0.321. Python 3.11 with NumPy 1.23.5 and SciPy 1.13.0 ran the reference experiment.
 
-Before building the managed prototype, install or locate the .NET 10 SDK. For WPF use a compatible IDE or the .NET CLI. Keep VS 2022 for the C++ adapter. CMake was absent from PATH and the checked VS CMake location. Locate or install CMake if using that generator. Verify the Windows SDK and resource compiler. No Photoshop SDK installation, build, load test or .NET package restore has been verified.
+The [PoC A investigation](poc-a.md) verified a native build and standalone load with Visual C++ 2012, Windows SDK 8.0 and Adobe's public SDK. VS 2022 and CMake remain proposed for the longer-term build. The Android SDK includes a working CMake version command. No .NET 10 SDK appeared in the installed SDK list. Resolve managed prerequisites before the editor trial.
 
 ## 2. Component decisions
 
@@ -46,11 +46,15 @@ Keep numerical providers in separate adapters. Record versions, notices and tran
 
 ## 4. Host evidence and limitations
 
+The second PoC A build uses the same native tools and exercises tiled RGB8/16 transfer. Standalone tests passed with synthetic callbacks. The optional development-only TIFF comparator uses NumPy and tifffile 2024.5.22 from the existing Python environment. Neither library ships in the filter.
+
+The [CS6 13.0.1 x64 trials](poc-a.md) confirmed discovery, correct metadata, exact identity, inversion matching native Invert, immediate Undo and dialog cancellation for flat RGB8 and RGB16 fixtures. The observed RGB16 ramps support the 0–32768 sample convention. Cancellation during transfer remains unverified.
+
 [Adobe's public C++ SDK](https://github.com/AdobeDocs/photoshop-cpp-sdk) targets CC. Test the oldest required interfaces, PiPL version declarations and callbacks against CS6. Keep Adobe material out of the engine and review the [SDK agreement](https://github.com/AdobeDocs/photoshop-cpp-sdk/blob/main/LICENSE.md) before distribution.
 
 [Adobe community guidance on layer creation](https://community.adobe.com/questions-712/second-layer-output-from-photoshop-plugin-1062433) motivates the automation wrapper. [CS6 scripting reference](https://usermanual.wiki/adobe/PhotoshopCS6JavaScriptRefen.2024600616.pdf) describes duplication and history operations. [G'MIC 8bf](https://github.com/0xC0000054/gmic-8bf) and [FtPattern](https://github.com/rechmbrs/FtPattern) are integration precedents. They do not prove this adapter works on the installed host.
 
-Verify [16-bit filter range](https://community.adobe.com/questions-712/16bit-photoshop-filter-1105351), alpha and row layout empirically. Test a dimension above 32,767 before advertising large-document support.
+Extend the [16-bit filter range](https://community.adobe.com/questions-712/16bit-photoshop-filter-1105351) checks to additional layouts and alpha. Test a dimension above 32,767 before advertising large-document support.
 
 ## 5. Decision gates
 

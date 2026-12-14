@@ -1,0 +1,15 @@
+#include <windows.h>
+#include "Dialog.h"
+
+ID_PROBE DIALOGEX 0, 0, 270, 128
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Curve Warp"
+FONT 9, "Segoe UI"
+BEGIN
+    LTEXT "Pixel transfer test", -1, 12, 9, 246, 12
+    LTEXT "", ID_METADATA, 12, 25, 246, 36
+    LTEXT "Use a disposable copy. Invert RGB changes the image. Copy unchanged returns the original samples.", ID_HINT, 12, 66, 246, 26
+    PUSHBUTTON "Copy unchanged", ID_COPY_RGB, 12, 99, 88, 18
+    PUSHBUTTON "Invert RGB", ID_INVERT_RGB, 106, 99, 76, 18
+    DEFPUSHBUTTON "Cancel", IDCANCEL, 188, 99, 70, 18
+END

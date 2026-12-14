@@ -1,0 +1,5 @@
+#define ID_PROBE 101
+#define ID_METADATA 102
+#define ID_HINT 103
+#define ID_COPY_RGB 104
+#define ID_INVERT_RGB 105

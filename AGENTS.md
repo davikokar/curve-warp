@@ -34,6 +34,6 @@ Load additional design, testing, conventions and decision records when relevant 
 
 Run `python benchmarks/reference_solver.py` from the root with NumPy and SciPy for the synthetic sparse reference experiment. It measures constrained solves only.
 
-The application is at the documentation and prototype stage. No .NET solution or native build commands have been validated. Add verified build, test, benchmark, packaging and installation commands as each becomes available.
+Run `native\build.cmd test` from the root on the [verified PoC A setup](docs/poc-a.md). It builds the x64 filter and tests it outside Photoshop. No .NET solution has been validated. Add verified commands as each becomes available.
 
 Use synthetic patterns, realistic photographs and adverse geometry. Test identity, correspondence, simultaneous constraints, interpolation, boundaries, cancellation and repeated editing. Record environment, accuracy and memory alongside timings. Do not claim a host test based on an independent numerical experiment.

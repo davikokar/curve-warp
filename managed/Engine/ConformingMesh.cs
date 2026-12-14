@@ -35,7 +35,7 @@ internal sealed class ConformingMesh : IMesh
     public ConformingMesh(int width, int height, int spacing, IEnumerable<Point> knots,
         CancellationToken token, Func<Point,bool>? keep = null)
     {
-        var grid = new Grid(width,height,spacing);
+        var grid = new Grid(width,height,spacing,partialEdges:true);
         (Width,Height,step,columns,rows) = (width,height,spacing,grid.Columns-1,grid.Rows-1);
         Point[] corners = [new(0,0),new(width,0),new(width,height),new(0,height)];
         var anchors = knots.Distinct().OrderBy(p => p.X).ThenBy(p => p.Y).ToArray();

@@ -42,7 +42,7 @@ public sealed class PreparedPolylineWarp
         Refinement? refinement = null, ShapePrior? prior = null)
     {
         if (moving.Length > 0 && prior != null) throw new ArgumentException("Expected stationary pins.");
-        var grid = new Grid(width,height,step);
+        var grid = new Grid(width,height,step,partialEdges:true);
         var sources = moving.Concat(protection).ToArray();
         var segments = new List<Segment>();
         for (int c = 0; c < sources.Length; c++)

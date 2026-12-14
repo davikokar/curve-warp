@@ -10,9 +10,16 @@ public static class Renderer
     // Tightly packed RGB8. Pixel centers are half-integers in image space.
     public static byte[] Render(Mapping map, ReadOnlySpan<byte> original,
         Sampling sampling = Sampling.Bilinear, CancellationToken token = default)
+        => RenderPreview(map,original,map.Width,map.Height,sampling,token);
+
+    public static byte[] RenderPreview(Mapping map, ReadOnlySpan<byte> original,
+        int w, int h, Sampling sampling = Sampling.Bilinear, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
-        int w = map.Width, h = map.Height;
+        if (w <= 0 || h <= 0) throw new ArgumentOutOfRangeException();
+        double sx = (double)w/map.Width, sy = (double)h/map.Height;
+        Point Scale(Point p) => new(p.X*sx,p.Y*sy);
+        Triangle Raster(Triangle t) => new(Scale(t.A),Scale(t.B),Scale(t.C));
         if (original.Length != checked(w * h * 3) || !Enum.IsDefined(sampling))
             throw new ArgumentException("Expected RGB8 and a supported sampler.");
         if (map.Identity) return original.ToArray();
@@ -20,8 +27,10 @@ public static class Renderer
         // Deterministic first owner for shared edges. Also detect coverage holes.
         var written = new bool[w * h];
         int count = 0;
-        foreach (var (src, dst) in map.Triangles())
+        foreach (var (source, destination) in map.Triangles())
         {
+            var src = Raster(source);
+            var dst = Raster(destination);
             token.ThrowIfCancellationRequested();
             int left = Math.Max(0, (int)Math.Min(dst.A.X, Math.Min(dst.B.X, dst.C.X)));
             int top = Math.Max(0, (int)Math.Min(dst.A.Y, Math.Min(dst.B.Y, dst.C.Y)));

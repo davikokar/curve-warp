@@ -1,0 +1,74 @@
+<Window x:Class="CurveWarp.Desktop.Editor" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:CurveWarp.Desktop"
+ Title="Curve Warp" Width="1160" Height="790" MinWidth="870" MinHeight="560"
+ Background="#25272A" Foreground="#ECEEF1" FontFamily="Segoe UI" FontSize="13"
+ PreviewKeyDown="KeyPressed" PreviewKeyUp="KeyReleased" Deactivated="DeactivateEditor">
+ <Window.Resources>
+  <Style TargetType="Button">
+   <Setter Property="Foreground" Value="#F2F3F5"/>
+   <Setter Property="Background" Value="#393C40"/>
+   <Setter Property="Padding" Value="12,7"/>
+   <Setter Property="Margin" Value="3"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Button">
+      <Border x:Name="Plate" Background="{TemplateBinding Background}" CornerRadius="4"
+              Padding="{TemplateBinding Padding}">
+       <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Plate" Property="Background" Value="#50575F"/></Trigger>
+       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Plate" Property="Background" Value="#365A78"/></Trigger>
+       <Trigger Property="IsPressed" Value="True"><Setter TargetName="Plate" Property="Background" Value="#126094"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Plate" Property="Opacity" Value=".38"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+ </Window.Resources>
+ <DockPanel Background="#25272A">
+  <DockPanel DockPanel.Dock="Top" Margin="9,7">
+   <Button Content="Open photo…" Click="Open" ToolTip="Ctrl+O"/>
+   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+    <Button Content="Fit" Click="Fit" ToolTip="Fit to window (F)"/>
+    <Button Content="100%" Click="Actual" ToolTip="One original image pixel per display pixel. Preview detail may be reduced."/>
+    <Button Content="Overlays" Click="Toggle" ToolTip="Ctrl+H"/>
+    <Button Content="Hold for original" ToolTip="Hold O" PreviewMouseLeftButtonDown="Compare" PreviewMouseLeftButtonUp="Compare" LostMouseCapture="EndCompare"/>
+   </StackPanel>
+   <TextBlock x:Name="Metadata" Margin="14,0" VerticalAlignment="Center" Foreground="#B8BEC6" TextTrimming="CharacterEllipsis"/>
+  </DockPanel>
+  <DockPanel DockPanel.Dock="Bottom" Margin="13,8">
+   <TextBlock x:Name="Zoom" DockPanel.Dock="Right" Margin="12,0"/>
+   <TextBlock x:Name="Status" TextWrapping="Wrap" Text="Open a local RGB8 photo to start. This preview editor never writes to the file."/>
+  </DockPanel>
+  <StackPanel DockPanel.Dock="Left" Margin="6">
+   <Button x:Name="Draw" Content="Draw" ToolTip="Start a Bézier trace (P)" Click="Start"/>
+   <Button x:Name="Finish" Content="Finish" ToolTip="Finish tracing (Enter)" Click="Complete"/>
+   <Button x:Name="Discard" Content="Cancel" ToolTip="Discard trace or cancel current edit (Esc)" Click="Cancel"/>
+   <Button x:Name="Undo" Content="Undo" ToolTip="Undo last binding or target edit (Ctrl+Z)" Click="Revert"/>
+  </StackPanel>
+  <DockPanel DockPanel.Dock="Right" Width="198" Margin="10,4">
+   <StackPanel DockPanel.Dock="Bottom">
+    <TextBlock Text="Straighten" Margin="4,14,0,5" FontWeight="SemiBold"/>
+    <StackPanel x:Name="Directions">
+     <Button Content="Best fit" Click="Straighten" Tag="BestFit"/>
+     <UniformGrid Columns="2">
+      <Button Content="Horizontal" Click="Straighten" Tag="Horizontal" Padding="3,7"/>
+      <Button Content="Vertical" Click="Straighten" Tag="Vertical"/>
+     </UniformGrid>
+    </StackPanel>
+    <TextBlock Margin="4,15,4,10" Foreground="#B8BEC6" TextWrapping="Wrap"
+      Text="Wheel to zoom · Space-drag to pan&#10;Drag squares to move anchors. Drag circles to shape the curve. Shift links opposite handles.&#10;&#10;Protect before the first binding. Add more curves on the preview."/>
+   </StackPanel>
+   <StackPanel DockPanel.Dock="Top">
+    <Button x:Name="BindButton" Content="Bind curve" Background="#196A92" Click="Bind"/>
+    <Button x:Name="Guard" Content="Protect feature" Click="Protect"/>
+    <TextBlock Text="Curves" Margin="4,16,0,7" FontWeight="SemiBold"/>
+   </StackPanel>
+   <ListBox x:Name="List" Background="#1E2022" Foreground="White" BorderThickness="0" SelectionChanged="SelectFeature" Margin="3"/>
+  </DockPanel>
+  <local:Surface x:Name="Canvas" Focusable="True" ClipToBounds="True" MouseDown="Down"
+    MouseMove="Move" MouseUp="Up" MouseWheel="Wheel" LostMouseCapture="LostPointer" SizeChanged="Resize"/>
+ </DockPanel>
+</Window>

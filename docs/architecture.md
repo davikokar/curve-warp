@@ -88,6 +88,8 @@ A filter writes within its host-supplied output contract. New Layer, Merged Visi
 
 ## 5. Interactive computation
 
+The [standalone editor slice](editor.md) exercises the application and display boundaries with WPF alone. Its provisional preview uses a single capped raster and original-coordinate geometry.
+
 The UI thread captures input and schedules immutable snapshots. A bounded latest-request queue coalesces pointer movement. Issue cancellation when superseded. A solver that cannot interrupt must finish off the UI thread. Discard stale results by revision and dispose obsolete buffers only after active readers finish.
 
 Separate preparation from repeated solves. A prepared system owns the variable ordering, source sampling, sparse coefficients and factorization. Reuse only when the inputs described in [the cache table](algorithms.md) agree. Serialize access per factorization unless the provider guarantees concurrent solves. Return constrained and intermediate residuals, triangle diagnostics, affected curve IDs and performance counters.

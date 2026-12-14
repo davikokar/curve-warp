@@ -39,18 +39,19 @@ internal sealed class Grid : IMesh
     public readonly int Step, Columns, Rows;
     public int Count => Columns * Rows;
 
-    public Grid(int width, int height, int step)
+    public Grid(int width, int height, int step, bool partialEdges = false)
     {
         if (step <= 0 || width / step < 2 || height / step < 2 ||
-            width % step != 0 || height % step != 0)
-            throw new ArgumentException("This trial requires complete square cells.");
+            !partialEdges && (width % step != 0 || height % step != 0))
+            throw new ArgumentException("Invalid mesh spacing for this image.");
         (Width, Height, Step) = (width, height, step);
-        Columns = checked(width / step + 1);
-        Rows = checked(height / step + 1);
+        Columns = checked((width-1) / step + 2);
+        Rows = checked((height-1) / step + 2);
         _ = checked(Columns * Rows);
     }
 
-    public Point Vertex(int i) => new(i % Columns * Step, i / Columns * Step);
+    public Point Vertex(int i) => new(Math.Min(Width, i % Columns * (double)Step),
+        Math.Min(Height, i / Columns * (double)Step));
     public Triangle Source(Face f) => new(Vertex(f.A), Vertex(f.B), Vertex(f.C));
 
     public int FreeIndex(int i)
@@ -70,7 +71,8 @@ internal sealed class Grid : IMesh
             throw new ArgumentOutOfRangeException(nameof(p));
         int x = Math.Min((int)p.X / Step, Columns - 2);
         int y = Math.Min((int)p.Y / Step, Rows - 2);
-        return Cell(x + Columns * y, p.X - x * Step >= p.Y - y * Step);
+        double w = Math.Min(Step, Width-x*Step), h = Math.Min(Step, Height-y*Step);
+        return Cell(x + Columns * y, (p.X-x*Step)*h >= (p.Y-y*Step)*w);
     }
 
     public IEnumerable<Face> Faces()

@@ -8,7 +8,7 @@ public sealed class BezierSession
 {
     private readonly int width, height, step;
     private readonly double tolerance, protectionTolerance;
-    private readonly List<Binding> curves = new();
+    private List<Binding> curves = new();
     private readonly Point[][] guards;
     private double guardError;
     private ConformingMesh? mesh;
@@ -39,8 +39,18 @@ public sealed class BezierSession
         public readonly List<Sample> Samples = new();
         public Request Target = new(new Cubic[path.Length],true);
         public Request AtBind;
+        public Binding Copy() => (Binding)MemberwiseClone();
         public Point Source(Point p) => Preview && Frame != null ? Frame.Inverse(p) : p;
         public Point Initial(Point p) => !Preview && Frame != null ? Frame.Forward(p) : p;
+    }
+
+    // Single writer only. Frozen samples, maps and numerical caches are shared.
+    // Request fields are replaced on edit, never modified in place.
+    public BezierSession Fork()
+    {
+        var copy = (BezierSession)MemberwiseClone();
+        copy.curves = curves.Select(c => c.Copy()).ToList();
+        return copy;
     }
 
     public BezierSession(int width, int height, int step, Cubic[][]? protection = null,
@@ -56,7 +66,7 @@ public sealed class BezierSession
             throw new ArgumentException("Shape priors require the matching image and source metric.");
         this.prior = prior;
         (this.tolerance,this.protectionTolerance) = (tolerance,protectionTolerance);
-        var grid = new Grid(width,height,step);
+        var grid = new Grid(width,height,step,partialEdges:true);
         // Resolve shorter, high-curvature traces without changing the domain
         // when a subsequent moving feature is added.
         int spacing = step;

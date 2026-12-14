@@ -32,6 +32,8 @@ Load additional design, testing, conventions and decision records when relevant 
 
 ## Commands and evidence
 
+Run `python benchmarks/editor_trial.py` after the Release build for the [standalone editor](docs/editor.md), including WPF command, preview revision, geometry and photographic checks.
+
 Run `python benchmarks/reference_solver.py` from the root with NumPy and SciPy for the synthetic sparse reference experiment. It measures constrained solves only.
 
 Run `native\build.cmd test` from the root on the [verified PoC A setup](docs/poc-a.md). It builds the x64 filter and tests it outside Photoshop.

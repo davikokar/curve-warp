@@ -55,6 +55,7 @@ Use these terms in the [PRD](docs/prd.md), user interface, code and tests. A can
 | Bind Curve | Capture the source correspondence and establish an editable target without a visible jump. |
 | Bound Curve | Curve associated with the image through binding. |
 | Binding State | Whether the source and target relationship exists. |
+| Binding History Independence | Equivalent original source correspondences, absolute targets, protection and solver settings produce the same field regardless of when the moving curves were bound or edited. |
 | Source Curve | Original feature geometry in original image coordinates, fixed except during Edit Source. |
 | Target Curve | Desired editable feature geometry. |
 | Curve Correspondence | Association between specific source and target positions. |
@@ -96,7 +97,14 @@ Use these terms in the [PRD](docs/prd.md), user interface, code and tests. A can
 | Stretching / Compression | Increase / decrease in distance between nearby positions. |
 | Deformation Artifact | Unwanted effect such as blurring, discontinuity, overlap or unnatural curvature. |
 | Constraint Residual | Difference between achieved and requested positions. |
+| Field Error | Distance between the computed mapping and a known reference mapping at a test position, including positions away from control curves. |
+| Signed Area Ratio | Oriented destination triangle area divided by oriented source area. Zero indicates collapse and a negative value indicates inversion. |
 | Mesh | Vertices, edges and faces representing the deformation domain. |
+| Refinement Guide | Original-coordinate geometry supplied at session creation to select denser mesh cells. It imposes no displacement or protection. |
+| Shape Prior | A fixed preference among fields satisfying the same hard constraints, such as limiting displacement or preserving a pattern inferred from the original image. |
+| Conforming Mesh | A mesh in which each constrained source segment follows a connected chain of triangle edges. |
+| Continuous Polyline Constraint | A prescribed mapping along every point of a source polyline with linear correspondence between consecutive knots. |
+| Chord Error | Difference between a curve position and the position at the same parameter on the straight segment connecting its endpoints. |
 | Barycentric Coordinates | Weights expressing a position relative to triangle vertices. |
 
 ## Image processing and host
@@ -130,6 +138,7 @@ Use these terms in the [PRD](docs/prd.md), user interface, code and tests. A can
 ## Candidate techniques
 
 - **Moving Least Squares (MLS)** fits local transformations to weighted geometry.
+- **Rigid MLS** fits a translation and rotation at each query position. Neighboring fits may differ, so the resulting field can still stretch or bend an object.
 - **Line segment deformation** uses corresponding segments to drive the mapping.
 - **Thin Plate Spline (TPS)** interpolates positions using a bending-energy model.
 - **Radial Basis Function (RBF)** depends on distance from a center.

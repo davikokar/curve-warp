@@ -12,6 +12,8 @@ The forward map F(p) = p + D(p) sends original positions to preview positions. T
 
 ## 2. Curve operations
 
+The [current cubic trial](binding-history.md) fixes the mesh around protection at session creation. Moving samples impose barycentric equalities in original coordinates, ordered by source position. Eliminate independent equations and factor the reduced bending energy. Check every equality after solving. Bound the full cubic residual by de Casteljau subdivision, affine control hulls and per-triangle gradient norms. Protection chords remain stationary throughout their length. True cubic protection and moving correspondence have separate error budgets.
+
 1. Store piecewise cubics and straight segments. Split a cubic with de Casteljau subdivision to preserve geometry. Maintain a source parameter for every correspondence across target edits.
 2. Build a length lookup by adaptive subdivision. Measure tolerance in original pixels. Preserve user-specified reference positions and endpoints. Use independent, denser samples for acceptance.
 3. For best fit, compute the centroid and covariance of uniform arc-length samples. The principal eigenvector gives line direction. Orient it consistently from start to end. For near-isotropic data require a reference direction. Reject degenerate coincident references.
@@ -25,6 +27,8 @@ Magnetic and Fit to Edge should share the edge cost model. Compare local gradien
 
 Start with a regular grid and consistent diagonal convention. Include the true final row and column. Store vertex coordinates in full-resolution pixels at every preview level. Use local refinement near strong curvature, mask boundaries and unresolved constraint residuals.
 
+The [PoC B refinement experiment](shape-preservation.md) supports one level of local subdivision around immutable original-coordinate guides. Choose the guides before binding. Subsequent edits leave topology and sampling fixed. For multi-segment traces omit grid crossings within 0.45 local pitches of an interior join and retain the join itself. Check continuous error even where samples were omitted.
+
 For a sample p inside source triangle (a,b,c), compute barycentric weights λ summing to one. Insert a row in C with up to three nonzeros. The constraint is λ₁Dₐ + λ₂Dᵦ + λ₃D𝚌 = T(p)−p. A protected position has right-hand side zero. Split or refine at critical intersections. A linked intersection must use one consistent destination.
 
 ### Constraint analyzer
@@ -36,6 +40,8 @@ For a sample p inside source triangle (a,b,c), compute barycentric weights λ su
 - Keep the last valid solution. Never silently turn hard constraints into penalties.
 
 ### Influence and protection
+
+The [continuous constraint trial](continuous-constraints.md) embeds protection and correction polylines as mesh edges. Prescribe the linearly interpolated displacement at every edge endpoint. The difference between the required and computed displacements is affine on each edge, so its maximum norm is bounded by the endpoint errors. This argument depends on checking the entire edge chain and on linear correspondence.
 
 For local correction, build the union of active support regions. Pin the exterior. Preserve exact original pixels outside that union. Global mode removes the radius cutoff. Apply fixed image boundaries separately. Determine Side A/B from oriented tangents, keep side assignment stable through editing and handle endpoint caps explicitly.
 
@@ -58,6 +64,12 @@ $$
 
 The matrix is symmetric indefinite. Use sparse LU first, or an indefinite solver with appropriate pivoting. Positive-definite Cholesky requires a verified reduced formulation. Check finite results, scaled numerical residuals and full-resolution geometric errors independently.
 
+For a conforming mesh with fixed perimeter, the [reduced bending system](../managed/Engine/BendingSystem.cs) uses Cholesky after eliminating prescribed displacements. Keep the full interior energy when computing the free matrix and right-hand sides. The original point-sample KKT trial retains LU.
+
+The optional [corrected metric](../managed/Engine/MetricBending.cs) applies stiffness and mass evaluated on deformed triangles. Iterate projected corrections from the original-coordinate solution with the cached factor. This tests a fixed point of successive quadratic problems. Convergence and uniqueness on arbitrary inputs remain open. Keep the source metric as the baseline.
+
+The [shape prior trial](photographic-cues.md) adds one fixed quadratic term to the source bending system before eliminating hard constraints. Membrane tension, displacement screening, contrast weighting and shared straightening of detected tracks are alternatives. Compute cues once from original distorted samples. A learned amplitude for each displacement component keeps the objective homogeneous and identity stationary at rest. Apply the same continuous protection, correspondence and foldover checks. Strong edges alone cannot establish intended straightness.
+
 | Change | Minimum work if preconditions hold |
 |---|---|
 | Target positions only | Reuse factors and solve two right-hand sides |
@@ -76,6 +88,8 @@ If a valid solution cannot be found, keep the last valid preview. Offer explicit
 Rasterize destination triangles into output tiles with a consistent edge ownership rule. Map destination barycentric coordinates to original vertices, then sample the immutable original exactly once. Use inverse footprint filtering for compression. Define alpha handling, clipping and rounding explicitly. Bypass interpolation for identity and unchanged regions. Never bake overlays into pixels.
 
 ## 6. Evidence and limitations
+
+The [PoC B experiments](poc-b.md) compare the managed port with SuperLU and measure off-curve errors separately from constraint accuracy. On one known distortion, adding feature information improved reconstruction substantially more than halving mesh spacing.
 
 Earlier synthetic checks in the design discussion gave 7.78 px movement at a protected point under additive falloff and zero under a joint one-dimensional solve. Stronger displacement produced nine inverted intervals despite exact constraint positions. A separate 2D test used only vertical displacement and curve-aligned rows. At 64 px spacing its intermediate maximum error was 0.051 px. These historical observations are illustrative. The included benchmark below tests a different system.
 
@@ -97,6 +111,8 @@ Maximum absolute component residual at constrained samples was below 2 × 10⁻�
 Begin the interactive trial at 64 px, refine after release and validate on the final mesh. The 32 px reference exceeded the provisional 10 ms solve allocation even with COLAMD. Benchmark representative intersecting and clustered curves, including fixed constraint counts, then gate larger 176k and 700k stress cases on memory estimates.
 
 ## 7. Alternatives and evidence
+
+The [rigid MLS comparison](rigid-mls.md) tests point correspondences with inverse-square and inverse-fourth distance weighting. The continuous fit interpolates its pins. Sampling that fit on the common triangular grid can move off-grid pins. Both candidates need separate protection checks at every crossed triangle edge even when the submitted samples pass.
 
 - [Schaefer, McPhail and Warren, MLS](https://people.engr.tamu.edu/schaefer/research/mls.pdf) and [Kanamori et al., wide-angle correction](https://kanamori.cs.tsukuba.ac.jp/publications/sccg2011/sccg2011_kanamori.pdf) motivate a rigid MLS comparison. Check line residuals and folds explicitly.
 - [Mixed finite elements](https://igl.ethz.ch/projects/mixed-fem/mixed-finite-elements-sgp-2010-jacobson-et-al.pdf) informs energy discretization. Compare ARAP on architecture if windows shear excessively.

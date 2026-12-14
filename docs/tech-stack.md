@@ -12,6 +12,8 @@ The [PoC A investigation](poc-a.md) verified a native build and standalone load 
 
 ## 2. Component decisions
 
+[PoC B](poc-b.md) validated a temporary net9.0 build with SDK 9.0.321. SDK 10 remains absent on 14 December 2026. Keep the intended target below pending a separate build and benchmark.
+
 | Responsibility | First choice | Reason and acceptance gate |
 |---|---|---|
 | Host | Windows 11 x64, Photoshop CS6 x64 | Test Windows 10 separately. No x86 builds. |
@@ -35,7 +37,7 @@ Use general sparse LU first for the indefinite equality-constrained system. The 
 
 | Candidate | Decision |
 |---|---|
-| [CSparse.NET](https://github.com/wo80/CSparse.NET) and [package](https://www.nuget.org/packages/CSparse/4.4.1) | Managed baseline. Review LGPL-2.1-or-later obligations before distributing binaries, including replacement and notices. |
+| [CSparse.NET](https://github.com/wo80/CSparse.NET) and [package](https://www.nuget.org/packages/CSparse/4.4.1) | Managed trial. The 4.4.1 package manifest specifies LGPL-2.1-only. Review redistribution, replacement and notices before shipping. |
 | [Intel oneMKL PARDISO](https://www.intel.com/content/www/us/en/docs/onemkl/developer-reference-fortran/2025-0/onemkl-pardiso-parameters-in-tabular-form.html) | First native challenger. Benchmark real symmetric indefinite mode −2, separate analysis, factorization and solves, two right-hand sides. Check runtime redistribution. |
 | [Eigen](https://libeigen.gitlab.io/eigen/docs-nightly/group__TopicSparseSystems.html) | Native fallback via narrow C ABI. Evaluate SparseLU. SimplicialLDLT expects SPD. Review MPL 2.0 coverage. |
 | [Math.NET Numerics](https://github.com/mathnet/mathnet-numerics) | Optional MIT-licensed small reference calculations. Prove any large factorization remains sparse. |

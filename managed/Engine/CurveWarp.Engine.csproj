@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="CSparse" Version="[4.4.1]" />
+    <InternalsVisibleTo Include="CurveWarp.Trials" />
+  </ItemGroup>
+</Project>

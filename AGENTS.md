@@ -34,6 +34,18 @@ Load additional design, testing, conventions and decision records when relevant 
 
 Run `python benchmarks/reference_solver.py` from the root with NumPy and SciPy for the synthetic sparse reference experiment. It measures constrained solves only.
 
-Run `native\build.cmd test` from the root on the [verified PoC A setup](docs/poc-a.md). It builds the x64 filter and tests it outside Photoshop. No .NET solution has been validated. Add verified commands as each becomes available.
+Run `native\build.cmd test` from the root on the [verified PoC A setup](docs/poc-a.md). It builds the x64 filter and tests it outside Photoshop.
+
+Follow [PoC B setup](docs/poc-b.md) for the local restore. Build with `dotnet build managed/CurveWarp.sln -c Release --no-restore -m:1 -p:UseSharedCompilation=false`. Run `python benchmarks/photo_trial.py` for engine tests and image comparisons and `python benchmarks/compare_solver.py` for isolated solver trials. SDK 9 is provisional.
+
+Run `python benchmarks/compare_deformation.py` for [matched rigid MLS and biharmonic trials](docs/rigid-mls.md). Check the recorded hard-constraint failures separately from harness success.
+
+Run `python benchmarks/continuous_constraints.py` for [continuous polyline tests](docs/continuous-constraints.md), independent SciPy verification and sampled, strip and conforming comparisons.
+
+Run `python benchmarks/bezier_binding.py` and `python benchmarks/binding_history.py` for [cubic constraints and binding history](docs/binding-history.md), including original and preview correspondence, six-stage equivalence, independent numerical verification and single-pass RGB8 checks.
+
+Run `python benchmarks/shape_preservation.py` for [off-curve shape and deterministic refinement](docs/shape-preservation.md). Compare the smooth, narrow and skewed distortions together. They agree at every supplied trace.
+
+Run `python benchmarks/photographic_cues.py` for [alternative shape models and photographic cues](docs/photographic-cues.md). Keep clean references out of cue extraction and include naturally curved features when testing straightness assumptions.
 
 Use synthetic patterns, realistic photographs and adverse geometry. Test identity, correspondence, simultaneous constraints, interpolation, boundaries, cancellation and repeated editing. Record environment, accuracy and memory alongside timings. Do not claim a host test based on an independent numerical experiment.

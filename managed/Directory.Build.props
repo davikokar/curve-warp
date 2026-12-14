@@ -1,0 +1,8 @@
+<Project>
+  <PropertyGroup>
+    <!-- Temporary PoC target until SDK 10 is available. -->
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+</Project>

@@ -55,6 +55,12 @@ The [headless binding session](binding-history.md) captures source correspondenc
 
 The standalone editor fixes the mesh perimeter to the original photo bounds throughout the session. Preview resolution and zoom do not change those bounds.
 
+### Standalone history · v0.5-M1
+
+[EditHistory](../managed/Editing/EditHistory.cs) keeps the most recent 50 commands with before and after states. Each references a shared [session checkpoint](../managed/Editing/Session.cs) plus selection and any unbound trace. Unfinished anchors use a temporary history until Finish or Cancel. This experiment uses immutable geometry snapshots in place of fine-grained deltas. Snapshots share unchanged features, the original photo, mesh, energy and captured correspondence. They retain accepted vertex positions and validation bounds, and omit rendered pixels, WPF objects and prepared constraint factors. The desktop keeps a single adjacent frame for immediate reversal.
+
+The dispatcher owns the published and requested history positions. A move requests the destination checkpoint. Reuse an available frame or render its exact map from the original preview on the serial worker. Confirm the position only with successful publication of the matching revision. A newer request supersedes older work. Escape or a failed restore returns the cursor to the displayed position. Opening a photo invalidates pending work and clears both histories. History is local to one editor session. It does not define the persistence format or the host's Undo behavior.
+
 ## 4. Native interaction protocol
 
 1. Inspect host mode, depth, selection, layer extent, origin, channels and large-coordinate support. Reject unsupported configurations before starting. Initially exercise an unselected opaque raster layer. Test masks and transparency separately.

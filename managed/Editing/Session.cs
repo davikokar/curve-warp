@@ -56,6 +56,36 @@ public sealed class Session
     private Session(Photo photo,ImmutableArray<Feature> features,BezierSession state,byte[]? rendered)
         => (Photo,Features,engine,pixels)=(photo,features,state,rendered);
 
+    // One checkpoint per accepted session. Keep the exact validated map and
+    // frozen correspondences, without retaining rendered pixels or a factor.
+    private Checkpoint? checkpoint;
+    public Checkpoint Capture() => checkpoint ??= new(this);
+
+    public sealed class Checkpoint
+    {
+        private readonly Photo photo;
+        private readonly ImmutableArray<Feature> features;
+        private readonly BezierSession saved;
+
+        internal Checkpoint(Session state)
+        {
+            photo=state.Photo;
+            features=state.Features;
+            saved=state.engine.Fork(retainFactor:false);
+        }
+
+        public Mapping Map => saved.Current;
+        public Session Restore(Session current,CancellationToken token=default)
+        {
+            token.ThrowIfCancellationRequested();
+            if (current.Photo!=photo) throw new ArgumentException("History belongs to another photo.");
+            if (current.checkpoint==this) return current;
+            var output=Map.Identity ? null : Map==current.Map ? current.pixels : photo.Render(Map,token);
+            token.ThrowIfCancellationRequested();
+            return new Session(photo,features,saved,output) { checkpoint=this };
+        }
+    }
+
     public Session Bind(Trace path,bool protect=false,CancellationToken token=default)
     {
         token.ThrowIfCancellationRequested();

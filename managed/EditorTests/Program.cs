@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.IO;
+using System.Security.Cryptography;
+using Key=System.Windows.Input.Key;
 using System.Windows.Threading;
 using System.Windows.Controls;
 using System.Windows.Media.Imaging;
@@ -235,12 +237,66 @@ static class Program
         Check(strict+approximate==52 && folds==2 && strong>0,"large bend sweep");
     }
 
+    static void History()
+    {
+        var history=new EditHistory();
+        var bytes=new byte[512*512*3];
+        new Random(867).NextBytes(bytes);
+        var photo=new Photo(512,512,512,512,bytes);
+        var state=new Session(photo);
+        var path=new Trace([Cubic.Line(new(70,180),new(420,180))]);
+        var hashes=new List<byte[]> { SHA256.HashData(bytes) };
+        var elapsed=new List<double>();
+        void Commit(Session next)
+        {
+            history.Record(new(state.Capture(),state.Features.Length-1),new(next.Capture(),0));
+            state=next;
+            hashes.Add(SHA256.HashData(state.Pixels));
+        }
+        Commit(state.Bind(path));
+        for (int i=1;i<50;i++) Commit(state.Edit(0,path.Transform(p=>p+new Point(0,i*.2))));
+        void Restore(bool redo,int expected)
+        {
+            var timer=Stopwatch.StartNew();
+            var item=history.Move(redo);
+            state=item.Session.Restore(state);
+            history.Confirm();
+            elapsed.Add(timer.Elapsed.TotalMilliseconds);
+            Check(state.Photo==photo && SHA256.HashData(state.Pixels).SequenceEqual(hashes[expected]),
+                "history pixels "+expected);
+            if (expected>0)
+                Check(state.Source(0,0,.5)==path.Parts[0].At(.5) &&
+                    state.Features[0].Path.Parts[0].A==new Point(70,180+(expected-1)*.2),"history geometry");
+        }
+        for (int i=49;i>=0;i--) Restore(false,i);
+        Check(!history.CanUndo && state.Features.IsEmpty && state.Pixels.SequenceEqual(bytes),"empty history");
+        for (int i=1;i<=50;i++) Restore(true,i);
+        Check(!history.CanRedo && photo.Original.SequenceEqual(bytes),"original unchanged");
+        Commit(state.Edit(0,path));
+        for (int i=50;i>0;i--) Restore(false,i);
+        Check(!history.CanUndo && history.CanRedo,"evict oldest");
+        using var stop=new CancellationTokenSource();
+        stop.Cancel();
+        try { history.Move(true).Session.Restore(state,stop.Token); throw new Exception("restore not cancelled"); }
+        catch (OperationCanceledException) { history.Cancel(); }
+        Check(!history.CanUndo && history.CanRedo,"cancelled cursor");
+        Restore(true,2);
+        history.Record(new(state.Capture(),0),new(state.Capture(),-1));
+        Check(history.CanRedo,"selection preserves redo");
+        Commit(state.Edit(0,path));
+        Check(!history.CanRedo,"branch clears redo");
+        elapsed.Sort();
+        Console.WriteLine($"History 512², 50 entries, {elapsed.Count} restores median {elapsed[elapsed.Count/2]:F2} "+
+            $"p95 {elapsed[elapsed.Count*95/100]:F2} ms, process peak {Process.GetCurrentProcess().PeakWorkingSet64/1048576.0:F1} MiB");
+    }
+
     [STAThread]
     static void Main(string[] args)
     {
         if (args is ["--bends"]) { BendTrial(); return; }
         Controls();
         Queue();
+        History();
         OddRaster();
         if (args.Length>0)
         {
@@ -289,6 +345,44 @@ static class Program
             window.Canvas.Draft=window.Canvas.Draft!.Move(new(0,1),new(0,-35)).Move(new(0,2),new(0,-35));
             Press(window.BindButton);
         }
+        void Shortcut(Key key)
+        {
+            Check(window.HistoryKey(key),"Ctrl+"+key);
+            Drain();
+        }
+        window.AddAnchor(new(150,350));
+        window.AddAnchor(new(1350,350));
+        Shortcut(Key.Z);
+        Check(!window.Finish.IsEnabled && window.Canvas.First!=null,"undo anchor");
+        Shortcut(Key.Y);
+        Press(window.Finish);
+        var trace=window.Canvas.Draft!;
+        var handlePoint=window.Canvas.View.Screen(trace.Parts[0].B);
+        Check(window.BeginDrag(handlePoint),"unbound handle");
+        for (int i=1;i<=100;i++) window.UpdateDrag(handlePoint+new Point(0,i*.1),0);
+        window.EndDrag();
+        var refined=window.Canvas.Draft;
+        Shortcut(Key.Z);
+        Check(window.Canvas.Draft==trace && window.Canvas.Preview==original,"undo unbound drag");
+        Shortcut(Key.Y);
+        Check(window.Canvas.Draft==refined,"redo unbound drag");
+        window.Guard.RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
+        Press(window.Discard);
+        Check(window.Canvas.Draft==refined && window.Guard.IsEnabled && window.List.Items.Count==0,
+            "cancel pending protection");
+        Press(window.Guard);
+        Press(window.Undo);
+        Check(window.Canvas.Draft==refined && window.List.Items.Count==0,"undo early protection");
+        Press(window.Redo);
+        Check(window.Canvas.State!.Features[0].Protected,"redo early protection");
+        for (int i=0;i<3;i++) Press(window.Undo);
+        Check(!window.Undo.IsEnabled && window.Canvas.First==null && window.Canvas.Draft==null,"undo creation");
+        Press(window.Draw);
+        window.AddAnchor(new(100,200));
+        Press(window.Discard);
+        Check(window.Redo.IsEnabled,"cancel drawing preserves redo");
+        window.SetPhoto(new(photo),original,"large.jpg");
+        Check(!window.Undo.IsEnabled && !window.Redo.IsEnabled,"new photo clears history");
         BindBow();
         Check(window.Canvas.Preview==original,"display identity");
         var timer=Stopwatch.StartNew();
@@ -304,6 +398,12 @@ static class Program
         Check(window.Canvas.State!.Features[0].Path==latest,"latest target wins");
         Press(window.Undo);
         Check(window.Canvas.State==accepted,"undo target");
+        Press(window.Redo);
+        Check(window.Canvas.State!.Features[0].Path==latest,"redo target");
+        Press(window.Undo);
+        window.Request(latest);
+        Shortcut(Key.Z);
+        Check(window.Canvas.State==accepted && window.Redo.IsEnabled,"undo in-flight edit");
         window.Request(latest);
         Press(window.Discard);
         Check(window.Canvas.State==accepted,"cancel pending command");
@@ -432,6 +532,9 @@ static class Program
         Check(extra.Edit(0,bend).Approximate,"automatic preview after binding");
         Press(window.Undo);
         Check(window.Canvas.State==joined && window.Accuracy.Text=="","undo approximate preview");
+        Press(window.Redo);
+        Check(window.Accuracy.Text.Contains("Approximate") &&
+            window.Canvas.State!.Pixels.SequenceEqual(approximate.Pixels),"redo approximate preview");
 
         window.SetPhoto(new(photo),original,"large.jpg");
         window.AddAnchor(new(6,390));
@@ -440,6 +543,23 @@ static class Program
         Press(window.BindButton);
         var edge=window.Canvas.State!.Features[0].Path;
         Trace Translate(double y)=>edge.Transform(p=>p+new Point(0,y));
+        var midpoint=window.Canvas.View.Screen(edge.Parts[0].At(.5));
+        Check(window.BeginDrag(midpoint),"start partial drag");
+        window.UpdateDrag(midpoint+new Point(0,3)*window.Canvas.View.Scale,0);
+        Drain();
+        var partial=window.Canvas.State!;
+        window.UpdateDrag(midpoint+new Point(0,10)*window.Canvas.View.Scale,0);
+        window.EndDrag();
+        Drain(true);
+        Check(window.Canvas.State==partial,"failed release keeps last valid");
+        Press(window.Undo);
+        Check(window.Canvas.Preview==original,"undo partial drag");
+        Press(window.Redo);
+        Check(!window.Canvas.Invalid && window.Canvas.State==partial,"redo valid part only");
+        Press(window.Undo);
+        window.Request(Translate(0));
+        Drain();
+        Check(window.Redo.IsEnabled,"unchanged edit keeps redo");
         window.Request(Translate(10));
         Drain(rejected:true);
         Check(window.Status.Text.Contains("folds") && window.Canvas.Preview==original,"fixed edge fold");
@@ -473,6 +593,65 @@ static class Program
         Check((revised.Map.Forward(shifted.Map.Inverse(new(700,800)))-new Point(700,800)).Length<1e-7,"fixed-edge protection");
         Press(window.Undo);
         Check(window.Canvas.Preview==image && window.Canvas.State!.Features[1].Protected,"edge undo");
+        Press(window.Redo);
+        Check(window.Canvas.State!.Pixels.SequenceEqual(revised.Pixels),"redo protected edit");
+        Press(window.Undo);
+        Press(window.Undo);
+        Press(window.Undo);
+        Check(window.Canvas.Selected==0 && window.Canvas.State!.Pixels.SequenceEqual(shifted.Pixels),
+            "selection before drawing");
+        Press(window.Undo);
+        Check(window.Canvas.State!.Map.Identity,"undo translation");
+        Press(window.Undo);
+        Press(window.Undo);
+        Check(!window.Undo.IsEnabled && window.List.Items.Count==0 && window.Canvas.Preview==original,"undo all");
+        Press(window.Redo);
+        Press(window.Redo);
+        Check(window.HistoryKey(Key.Y) && window.HistoryKey(Key.Y) && window.HistoryKey(Key.Z),
+            "rapid redo redo undo");
+        Drain();
+        Check(window.Canvas.Draft==null && window.Canvas.State!.Pixels.SequenceEqual(shifted.Pixels),
+            "only latest restore published");
+        for (int i=0;i<3;i++) Press(window.Redo);
+        Check(window.Canvas.State!.Pixels.SequenceEqual(revised.Pixels) && !window.Redo.IsEnabled &&
+            window.Canvas.State.Source(1,0,.5)==revised.Source(1,0,.5),"full protected redo");
+
+        // Rebuild a non-identity preview through the queue, including a
+        // preview-bound second curve and both fixed-angle commands.
+        window.SetPhoto(new(photo),original,"two lines");
+        var directions=(System.Windows.Controls.Primitives.UniformGrid)window.Directions.Children[1];
+        window.AddAnchor(new(130,180));
+        window.AddAnchor(new(610,185));
+        Press(window.Finish);
+        Press(window.BindButton);
+        Press((Button)directions.Children[0]);
+        var horizontal=window.Canvas.State!;
+        Press(window.Draw);
+        window.AddAnchor(new(1030,530));
+        window.AddAnchor(new(1034,860));
+        Press(window.Finish);
+        Press(window.BindButton);
+        Press((Button)directions.Children[1]);
+        var both=window.Canvas.State!;
+        Check(!horizontal.Map.Identity && !both.Pixels.SequenceEqual(horizontal.Pixels),"both targets edited");
+        for (int i=0;i<6;i++) Press(window.Undo);
+        Check(window.Canvas.State!.Features.IsEmpty && window.Canvas.Preview==original,"undo both curves");
+        Press(window.Redo);
+        Press(window.Redo);
+        Check(window.HistoryKey(Key.Y),"start uncached restore");
+        Press(window.Discard);
+        Check(window.Canvas.State!.Map.Identity && window.Redo.IsEnabled,"cancel restore preserves cursor");
+        for (int i=0;i<4;i++) Press(window.Redo);
+        var restored=window.Canvas.State!;
+        Check(restored.Pixels.SequenceEqual(both.Pixels) && window.Canvas.Selected==1 &&
+            restored.Source(1,0,.3)==both.Source(1,0,.3),"redo both curves with original correspondence");
+        window.List.SelectedIndex=0;
+        window.Request(horizontal.Features[0].Path.Transform(p=>p+new Point(0,1)));
+        Drain();
+        Check(window.Canvas.State!.Features[1]==both.Features[1],"edit older target after restore");
+        Press(window.Undo);
+        Check(window.Canvas.Selected==0 && window.Canvas.State!.Pixels.SequenceEqual(both.Pixels),
+            "restore older selection");
         window.Close();
     }
 }

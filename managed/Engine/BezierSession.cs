@@ -48,10 +48,12 @@ public sealed class BezierSession
 
     // Single writer only. Frozen samples, maps and numerical caches are shared.
     // Request fields are replaced on edit, never modified in place.
-    public BezierSession Fork()
+    public BezierSession Fork(bool retainFactor=true)
     {
         var copy = (BezierSession)MemberwiseClone();
         copy.curves = curves.Select(c => c.Copy()).ToList();
+        // Retired constraint layouts must not pin their sparse factors in history.
+        if (!retainFactor) copy.prepared=null;
         return copy;
     }
 

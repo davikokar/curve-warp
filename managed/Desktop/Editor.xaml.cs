@@ -19,7 +19,11 @@ public partial class Editor : Window
     private readonly PreviewQueue<Frame> queue=new();
     internal Task Pending => queue.Drain;
     private Drag? drag;
-    private Frame? previousFrame,transaction;
+    private readonly EditHistory history=new(),anchors=new();
+    private Frame? adjacent,transaction;
+    private int priorSelection=-1;
+    private bool restoring;
+    private EditHistory Navigation => drawing && (anchors.CanUndo || anchors.CanRedo) ? anchors : history;
     private P? pan;
     private bool drawing,fit=true,busy,loading;
     private Session? State => Canvas.State;
@@ -42,7 +46,9 @@ public partial class Editor : Window
         Draw.IsEnabled=ready && Canvas.First==null && Canvas.Draft==null && !drawing;
         Finish.IsEnabled=ready && drawing && Canvas.Draft!=null;
         Discard.IsEnabled=!loading && (busy || drawing || Canvas.Draft!=null || drag!=null);
-        Undo.IsEnabled=ready && previousFrame!=null && Canvas.Draft==null && !drawing;
+        bool navigate=State!=null && !loading && drag==null && pan==null && !Canvas.Compare;
+        Undo.IsEnabled=navigate && (Navigation.CanUndo || busy && !restoring);
+        Redo.IsEnabled=navigate && Navigation.CanRedo;
         BindButton.IsEnabled=ready && !drawing && Canvas.Selected<0 && Canvas.Draft!=null;
         Guard.IsEnabled=BindButton.IsEnabled;
         Directions.IsEnabled=ready && Canvas.Selected>=0 && Editable && Canvas.Draft==null;
@@ -93,7 +99,11 @@ public partial class Editor : Window
     internal void SetPhoto(Session session,BitmapSource original,string name)
     {
         queue.Cancel();
-        previousFrame=transaction=null;
+        history.Clear();
+        anchors.Clear();
+        adjacent=transaction=null;
+        restoring=busy=false;
+        List.SelectedIndex=-1;
         Canvas.Selected=-1;
         Canvas.First=null;
         Canvas.Draft=null;
@@ -176,6 +186,8 @@ public partial class Editor : Window
 
     private void StartDrawing()
     {
+        priorSelection=Canvas.Selected;
+        anchors.Clear();
         List.SelectedIndex=-1;
         Canvas.Selected=-1;
         Canvas.Hidden=false;
@@ -187,6 +199,8 @@ public partial class Editor : Window
     private void Complete(object sender,RoutedEventArgs e)
     {
         drawing=false;
+        anchors.Clear();
+        history.Record(new(State!.Capture(),priorSelection),Unbound());
         Refresh("Refine the trace, then bind it or protect it.");
     }
 
@@ -199,7 +213,20 @@ public partial class Editor : Window
     private void Cancel(object sender,RoutedEventArgs e)
     {
         queue.Cancel();
+        bool binding=busy && !restoring && transaction==null;
         busy=false;
+        if (restoring)
+        {
+            restoring=false;
+            history.Cancel();
+            Refresh("History change cancelled.");
+            return;
+        }
+        if (binding)
+        {
+            Refresh("Capture cancelled. The trace is still editable.");
+            return;
+        }
         if (transaction!=null) ShowFrame(transaction);
         transaction=null;
         if (drag!=null)
@@ -210,8 +237,11 @@ public partial class Editor : Window
         }
         else
         {
+            if (!drawing && Canvas.Selected<0 && Canvas.Draft!=null) history.DiscardTrace();
+            anchors.Clear();
             Canvas.Draft=null;
             Canvas.First=null;
+            if (drawing) List.SelectedIndex=priorSelection;
             drawing=false;
         }
         pan=null;
@@ -220,21 +250,62 @@ public partial class Editor : Window
         Refresh("Cancelled.");
     }
 
-    private void Revert(object sender,RoutedEventArgs e)
+    private EditState Unbound() => new(State!.Capture(),-1,Canvas.Draft,Canvas.First,drawing);
+
+    private void Revert(object sender,RoutedEventArgs e) => Navigate(false);
+    private void Repeat(object sender,RoutedEventArgs e) => Navigate(true);
+
+    private void Navigate(bool redo)
     {
-        var frame=previousFrame!;
-        previousFrame=null;
-        int selected=List.SelectedIndex;
-        List.SelectedIndex=-1;
-        if (frame.State.Features.Length<List.Items.Count)
+        queue.Cancel();
+        if (busy && !restoring)
         {
-            Canvas.Draft=State!.Features[^1].Path;
-            Canvas.First=Canvas.Draft.Parts[0].A;
-            List.Items.RemoveAt(List.Items.Count-1);
+            // A released drag may still be solving. Undo retracts that
+            // transaction without also consuming the preceding command.
+            if (transaction!=null) ShowFrame(transaction);
+            transaction=null;
+            if (Canvas.Selected>=0) Canvas.Draft=null;
+            Canvas.Invalid=busy=false;
+            if (!redo) { Refresh("Pending edit cancelled."); return; }
         }
-        ShowFrame(frame);
-        if (Canvas.Draft==null && List.Items.Count>0) List.SelectedIndex=selected>=0?selected:List.Items.Count-1;
-        Refresh("Last change undone.");
+        var navigation=Navigation;
+        var destination=navigation.Move(redo);
+        var current=new Frame(State!,Canvas.Preview!);
+        void Publish(Frame frame)
+        {
+            navigation.Confirm();
+            if (current.State!=frame.State) adjacent=current;
+            restoring=busy=Canvas.Invalid=false;
+            drawing=destination.Drawing;
+            Canvas.Draft=destination.Draft;
+            Canvas.First=destination.First;
+            List.SelectedIndex=-1;
+            List.Items.Clear();
+            ShowFrame(frame);
+            foreach (var feature in frame.State.Features)
+                List.Items.Add($"{List.Items.Count+1}    "+(feature.Protected?"Protected":"Bound"));
+            List.SelectedIndex=destination.Selected;
+            Refresh(redo?"Change redone.":"Change undone.");
+        }
+        var saved=destination.Session;
+        if (current.State.Capture()==saved) Publish(current);
+        else if (adjacent?.State.Capture()==saved) Publish(adjacent);
+        else if (saved.Map.Identity || saved.Map==current.State.Map)
+            Publish(new(saved.Restore(current.State),saved.Map.Identity?Canvas.Original!:current.Image));
+        else
+        {
+            restoring=busy=true;
+            Refresh("Restoring preview…");
+            queue.Submit(token=>
+            {
+                var restored=saved.Restore(current.State,token);
+                return new(restored,PhotoFile.Bitmap(restored.Photo,restored.Pixels));
+            },Publish,ex=>{
+                navigation.Cancel();
+                restoring=busy=false;
+                Refresh(ex.Message,true);
+            });
+        }
     }
 
     private void Bind(object sender,RoutedEventArgs e) => CaptureTrace(false);
@@ -245,11 +316,13 @@ public partial class Editor : Window
         var path=Canvas.Draft!;
         var state=State!;
         var image=Canvas.Preview!;
+        var before=Unbound();
         busy=true;
         Refresh("Checking trace…");
         queue.Submit(t=>new(state.Bind(path,protect,t),image),frame=>
         {
-            previousFrame=new(state,image);
+            adjacent=new(state,image);
+            history.Record(before,new(frame.State.Capture(),frame.State.Features.Length-1));
             ShowFrame(frame);
             busy=false;
             Canvas.Draft=null;
@@ -269,6 +342,19 @@ public partial class Editor : Window
             Request(Active!.Straighten(direction));
         }
         catch (ArgumentException ex) { Refresh(ex.Message,true); }
+    }
+
+    private void CommitTarget(int id)
+    {
+        var before=transaction!;
+        transaction=null;
+        if (EditHistory.Same(before.State.Features[id].Path,State!.Features[id].Path))
+        {
+            ShowFrame(before);
+            return;
+        }
+        adjacent=before;
+        history.Record(new(before.State.Capture(),id),new(State.Capture(),id));
     }
 
     internal void Request(Trace path)
@@ -303,8 +389,7 @@ public partial class Editor : Window
             if (ContinueDrag()) return;
             if (drag==null)
             {
-                previousFrame=transaction;
-                transaction=null;
+                CommitTarget(id);
                 Canvas.Draft=null;
             }
             var map=frame.State.Map;
@@ -317,8 +402,7 @@ public partial class Editor : Window
             if (ContinueDrag()) return;
             if (drag==null)
             {
-                if (transaction?.State!=State) previousFrame=transaction;
-                transaction=null;
+                CommitTarget(id);
             }
             Canvas.Invalid=true;
             string reason=ex.Message switch
@@ -375,6 +459,7 @@ public partial class Editor : Window
     internal void AddAnchor(P p)
     {
         if (!drawing || State==null || p.X<0 || p.Y<0 || p.X>State.Photo.Width || p.Y>State.Photo.Height) return;
+        var before=Unbound();
         if (Canvas.First is P start)
         {
             var parts=Canvas.Draft?.Parts ?? [];
@@ -383,6 +468,7 @@ public partial class Editor : Window
             Canvas.Draft=new(parts.Add(Cubic.Line(last,p)));
         }
         else Canvas.First=p;
+        anchors.Record(before,Unbound());
         Refresh();
     }
 
@@ -422,6 +508,8 @@ public partial class Editor : Window
 
     internal void EndDrag()
     {
+        if (drag!=null && Canvas.Selected<0)
+            history.Record(Unbound() with { Draft=drag.Start },Unbound());
         bool final=drag!=null && Canvas.Selected>=0 && Canvas.Draft!=null;
         pan=null;
         drag=null;
@@ -441,9 +529,13 @@ public partial class Editor : Window
     {
         if (loading) return;
         bool ctrl=Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
+        if (ctrl && HistoryKey(e.Key))
+        {
+            e.Handled=true;
+            return;
+        }
         if (ctrl && e.Key==Key.O) Open(sender,e);
         else if (ctrl && e.Key==Key.H) Toggle(sender,e);
-        else if (ctrl && e.Key==Key.Z && Undo.IsEnabled) Revert(sender,e);
         else if (e.Key==Key.O && drag==null && State!=null) { Canvas.Compare=true; Refresh(); }
         else if (e.Key==Key.F && drag==null) Fit(sender,e);
         else if (e.Key==Key.Escape && Discard.IsEnabled) Cancel(sender,e);
@@ -451,6 +543,14 @@ public partial class Editor : Window
         else if (e.Key==Key.P && Draw.IsEnabled) StartDrawing();
         else return;
         e.Handled=true;
+    }
+
+    internal bool HistoryKey(Key key)
+    {
+        if (key==Key.Z && Undo.IsEnabled) Navigate(false);
+        else if (key==Key.Y && Redo.IsEnabled) Navigate(true);
+        else return false;
+        return true;
     }
 
     private void KeyReleased(object sender,KeyEventArgs e)

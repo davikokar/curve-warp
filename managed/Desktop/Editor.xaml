@@ -48,7 +48,8 @@
    <Button x:Name="Draw" Content="Draw" ToolTip="Start a Bézier trace (P)" Click="Start"/>
    <Button x:Name="Finish" Content="Finish" ToolTip="Finish tracing (Enter)" Click="Complete"/>
    <Button x:Name="Discard" Content="Cancel" ToolTip="Discard trace or cancel current edit (Esc)" Click="Cancel"/>
-   <Button x:Name="Undo" Content="Undo" ToolTip="Undo last binding or target edit (Ctrl+Z)" Click="Revert"/>
+   <Button x:Name="Undo" Content="Undo" ToolTip="Undo (Ctrl+Z)" Click="Revert"/>
+   <Button x:Name="Redo" Content="Redo" ToolTip="Redo (Ctrl+Y)" Click="Repeat"/>
   </StackPanel>
   <DockPanel DockPanel.Dock="Right" Width="198" Margin="10,4">
    <StackPanel DockPanel.Dock="Bottom">

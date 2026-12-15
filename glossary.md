@@ -132,6 +132,8 @@ Use these terms in the [PRD](docs/prd.md), user interface, code and tests. A can
 | Viewport | Visible part of the canvas. |
 | Overlay | Display-only graphics excluded from output. |
 | Editing Session | State between opening and applying or cancelling, optionally saved for resumption. |
+| Editing History | Reversible sequence of completed editing operations within one session. A completed drag contributes at most one operation. |
+| Session Checkpoint | In-memory snapshot of accepted geometry, correspondence and mapping used to restore an editing state. |
 | Correction Preset | Reusable correction configuration for another image. |
 | Apply / Cancel | Commit a validated result / exit without document changes. |
 

@@ -13,17 +13,12 @@ public static class Renderer
         => RenderPreview(map,original,map.Width,map.Height,sampling,token);
 
     public static byte[] RenderPreview(Mapping map, ReadOnlySpan<byte> original,
-        int w, int h, Sampling sampling = Sampling.Bilinear, CancellationToken token = default,
-        int padding = 0)
+        int w, int h, Sampling sampling = Sampling.Bilinear, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
         if (w <= 0 || h <= 0) throw new ArgumentOutOfRangeException();
-        // Rasterize only the original photo rectangle. Outside samples use
-        // the same clamped edge rule as any other bilinear lookup.
-        if (padding<0 || 2L*padding>=Math.Min(map.Width,map.Height))
-            throw new ArgumentOutOfRangeException(nameof(padding));
-        double sx = (double)w/(map.Width-2*padding), sy = (double)h/(map.Height-2*padding);
-        Point Scale(Point p) => new((p.X-padding)*sx,(p.Y-padding)*sy);
+        double sx = (double)w/map.Width, sy = (double)h/map.Height;
+        Point Scale(Point p) => new(p.X*sx,p.Y*sy);
         Triangle Raster(Triangle t) => new(Scale(t.A),Scale(t.B),Scale(t.C));
         if (original.Length != checked(w * h * 3) || !Enum.IsDefined(sampling))
             throw new ArgumentException("Expected RGB8 and a supported sampler.");

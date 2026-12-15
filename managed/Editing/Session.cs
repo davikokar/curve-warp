@@ -16,22 +16,11 @@ public sealed class Photo(int width,int height,int rasterWidth,int rasterHeight,
     public int RasterWidth { get; }=rasterWidth;
     public int RasterHeight { get; }=rasterHeight;
     public ReadOnlySpan<byte> Original => original;
-    internal byte[] Render(Mapping map,int padding,CancellationToken token) =>
-        Renderer.RenderPreview(map,original,RasterWidth,RasterHeight,token:token,padding:padding);
+    internal byte[] Render(Mapping map,CancellationToken token) =>
+        Renderer.RenderPreview(map,original,RasterWidth,RasterHeight,token:token);
 }
 
 public sealed record Feature(Trace Path,bool Protected);
-
-// Keep all editing queries in original image coordinates, even when the
-// numerical domain includes a margin outside the photo.
-public readonly record struct PhotoMap(Mapping Domain,Point Offset)
-{
-    public bool Identity => Domain.Identity;
-    public double MinimumAreaRatio => Domain.MinimumAreaRatio;
-    public double MaximumAreaRatio => Domain.MaximumAreaRatio;
-    public Point Forward(Point p) => Domain.Forward(p+Offset)-Offset;
-    public Point Inverse(Point p) => Domain.Inverse(p+Offset)-Offset;
-}
 
 // Snapshots share read-only pixels and maps. Forked solves must run serially.
 public sealed class Session
@@ -41,24 +30,16 @@ public sealed class Session
     private readonly BezierSession engine;
     private readonly byte[]? pixels;
     public ReadOnlySpan<byte> Pixels => pixels==null ? Photo.Original : pixels;
-    private int Padding => (engine.Current.Width-Photo.Width)/2;
-    private Point Offset => new(Padding,Padding);
-    public bool MovingEdges => Padding>0;
-    public PhotoMap Map => new(engine.Current,Offset);
-    public Point Source(int id,int part,double t) => engine.SourceAt(id,part,t)-Offset;
+    public Mapping Map => engine.Current;
+    public Point Source(int id,int part,double t) => engine.SourceAt(id,part,t);
     public int Preparations => engine.Preparations;
     public double ErrorBound => engine.ErrorBound;
     public bool Approximate => ErrorBound>.05;
     public double PreviewLimit => .5*Math.Min((double)Photo.Width/Photo.RasterWidth,
         (double)Photo.Height/Photo.RasterHeight);
-    public bool CanChangeEdges => Features.All(f=>f.Protected);
+    public Session(Photo photo):this(photo,[],Create(photo,[]),null) {}
 
-    public Session(Photo photo):this(photo,[],Create(photo,[],false),null) {}
-
-    private static Cubic[] InDomain(Trace path,Point offset) =>
-        offset==default ? path.Parts.ToArray() : path.Transform(q=>q+offset).Parts.ToArray();
-
-    private static BezierSession Create(Photo p,ImmutableArray<Feature> guards,bool movingEdges)
+    private static BezierSession Create(Photo p,ImmutableArray<Feature> guards)
     {
         int shortSide=Math.Min(p.Width,p.Height);
         int longSide=Math.Max(p.Width,p.Height);
@@ -69,44 +50,33 @@ public sealed class Session
         // Choose odd spacing to avoid automatic recursive halving on panoramas.
         step |= 1;
         if (shortSide<2*step) throw new ArgumentException("Image is too narrow for this preview mesh.");
-        int pad=movingEdges ? (int)Math.Ceiling(shortSide/(7.0*step))*step : 0;
-        var paths=guards.Select(f=>InDomain(f.Path,new(pad,pad))).ToArray();
-        return new(checked(p.Width+2*pad),checked(p.Height+2*pad),step,paths);
+        return new(p.Width,p.Height,step,guards.Select(f=>f.Path.Parts.ToArray()).ToArray());
     }
 
     private Session(Photo photo,ImmutableArray<Feature> features,BezierSession state,byte[]? rendered)
         => (Photo,Features,engine,pixels)=(photo,features,state,rendered);
 
-    public Session Bind(Trace path,bool protect=false,CancellationToken token=default,bool? movingEdges=null)
+    public Session Bind(Trace path,bool protect=false,CancellationToken token=default)
     {
         token.ThrowIfCancellationRequested();
-        bool move=movingEdges ?? MovingEdges;
-        if (move!=MovingEdges && !CanChangeEdges)
-            throw new InvalidOperationException("Choose the edge setting before binding the first moving curve.");
-        if (move && path.Controls().Any(c=>c.Position.X<0 || c.Position.X>Photo.Width ||
-            c.Position.Y<0 || c.Position.Y>Photo.Height))
-            throw new ArgumentException("Keep source controls inside the photograph.");
         var next=Features.Add(new(path,protect));
-        if (protect && CanChangeEdges)
-            return new(Photo,next,Create(Photo,next,move),pixels);
-        var candidate=move==MovingEdges ? engine.Fork() : Create(Photo,Features,move);
-        int pad=(candidate.Current.Width-Photo.Width)/2;
-        var parts=InDomain(path,new(pad,pad));
-        if (pad>0 && !candidate.Current.Identity)
-            foreach (var part in parts) candidate.Current.CheckInverseInset(part,pad,token);
+        if (protect && Features.All(f=>f.Protected))
+            return new(Photo,next,Create(Photo,next),pixels);
+        var candidate=engine.Fork();
+        var parts=path.Parts.ToArray();
         if (protect) candidate.ProtectPreview(parts,token);
         else candidate.Bind(parts,token:token);
         return new(Photo,next,candidate,pixels);
     }
 
-    public Session Edit(int id,Trace path,CancellationToken token=default,bool allowApproximation=false)
+    public Session Edit(int id,Trace path,CancellationToken token=default,bool allowApproximation=true)
     {
         var candidate=engine.Fork();
-        var target=InDomain(path,Offset);
+        var target=path.Parts.ToArray();
         var map=allowApproximation
             ? candidate.SetPreviewTarget(id,target,PreviewLimit,token)
             : candidate.SetTarget(id,target,token);
-        var output=map.Identity ? null : Photo.Render(map,Padding,token);
+        var output=map.Identity ? null : Photo.Render(map,token);
         token.ThrowIfCancellationRequested();
         return new(Photo,Features.SetItem(id,new(path,false)),candidate,output);
     }

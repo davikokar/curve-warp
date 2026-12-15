@@ -84,19 +84,15 @@ static class Program
         var target=bow.Straighten(Direction.Horizontal);
         var edit=bound.Edit(1,target);
         Check(edit.ErrorBound<=.05 && !edit.Pixels.SequenceEqual(photo.Original),"odd image");
-        var mobile=start.Bind(guard,true).Bind(bow,movingEdges:true).Edit(1,target,allowApproximation:true);
-        Check(mobile.MovingEdges && (mobile.Source(1,0,.5)-bow.Parts[0].At(.5)).Length<1e-8,"padded coordinates");
         for (int i=0;i<=1000;i++)
         {
             Point p=new(w*i/1000.0,249.5);
             Check((edit.Map.Forward(p)-p).Length<1e-7,"continuous protection");
-            Check((mobile.Map.Forward(p)-p).Length<1e-7,"padded protection");
         }
-        foreach (var frame in new[]{edit,mobile})
         for (int y=0;y<rh;y+=7)
         for (int x=0;x<rw;x+=5)
         {
-            Point p=frame.Map.Inverse(new((x+.5)*w/rw,(y+.5)*h/rh));
+            Point p=edit.Map.Inverse(new((x+.5)*w/rw,(y+.5)*h/rh));
             double u=Math.Clamp(p.X*rw/w-.5,0,rw-1),v=Math.Clamp(p.Y*rh/h-.5,0,rh-1);
             for (int k=0;k<3;k++)
             {
@@ -107,7 +103,7 @@ static class Program
                     int ix=(int)u+i,iy=(int)v+j;
                     if (ix<rw && iy<rh) sum+=photo.Original[(iy*rw+ix)*3+k]*(1-Math.Abs(u-ix))*(1-Math.Abs(v-iy));
                 }
-                Check(Math.Abs(sum-frame.Pixels[(y*rw+x)*3+k])<=.5000001,"scaled inverse sample");
+                Check(Math.Abs(sum-edit.Pixels[(y*rw+x)*3+k])<=.5000001,"scaled inverse sample");
             }
         }
         Trace second=new([Cubic.Line(new(70,366),new(570,366))]);
@@ -120,9 +116,9 @@ static class Program
         Check((held.Source(2,0,.5)-second.Parts[0].At(.5)).Length>1e-5,"already deformed feature");
         Reject(()=>held.Edit(2,target),"read-only protection");
         var locked=edit.Bind(target,true);
-        Reject(()=>locked.Edit(1,target.Transform(p=>p+new Point(0,2)),allowApproximation:true),"protected conflict");
+        Reject(()=>locked.Edit(1,target.Transform(p=>p+new Point(0,2))),"protected conflict");
         Check(locked.Map==edit.Map && locked.Pixels.SequenceEqual(edit.Pixels),"protected conflict retained frame");
-        var later=held.Edit(1,target.Transform(p=>p+new Point(0,3)),allowApproximation:true);
+        var later=held.Edit(1,target.Transform(p=>p+new Point(0,3)));
         Check(!later.Pixels.SequenceEqual(held.Pixels),"edit beside preview protection");
         for (int i=0;i<=1000;i++)
         {
@@ -132,7 +128,7 @@ static class Program
             Check((later.Map.Forward(q)-q).Length<1e-7,"keep initial protection");
         }
         var curved=second.Move(new(0,1),new(0,-15));
-        var fixedBow=edit.Bind(curved,true).Edit(1,target.Transform(p=>p+new Point(0,3)),allowApproximation:true);
+        var fixedBow=edit.Bind(curved,true).Edit(1,target.Transform(p=>p+new Point(0,3)));
         for (int i=0;i<=1000;i++)
         {
             var p=curved.Parts[0].At(i/1000.0);
@@ -142,12 +138,12 @@ static class Program
         Check(added.Map==edit.Map && added.Pixels.SequenceEqual(edit.Pixels),"preview bind");
         var both=added.Edit(2,second.Transform(p=>p+new Point(0,2)));
         Check((both.Map.Forward(both.Source(1,0,.5))-target.Parts[0].At(.5)).Length<=.05,"joint target");
-        Reject(()=>both.Edit(1,target.Transform(p=>p+new Point(0,400))),"fold");
+        Reject(()=>both.Edit(1,target.Transform(p=>p+new Point(0,400)),allowApproximation:false),"fold");
         var conflict=bound.Bind(bow);
-        Reject(()=>conflict.Edit(1,target),"conflict");
-        Reject(()=>conflict.Edit(1,target,allowApproximation:true),"preview conflict");
-        Reject(()=>both.Edit(1,target.Transform(p=>p+new Point(0,400)),allowApproximation:true),"preview fold");
-        var precise=bound.Edit(1,target,allowApproximation:true);
+        Reject(()=>conflict.Edit(1,target,allowApproximation:false),"conflict");
+        Reject(()=>conflict.Edit(1,target),"preview conflict");
+        Reject(()=>both.Edit(1,target.Transform(p=>p+new Point(0,400))),"preview fold");
+        var precise=bound.Edit(1,target,allowApproximation:false);
         Check(!precise.Approximate && precise.Pixels.SequenceEqual(edit.Pixels),"strict result preserved");
         Check(bound.Map.Identity && edit.Map==added.Map,"fork isolation");
         using var stop=new CancellationTokenSource();
@@ -215,7 +211,7 @@ static class Program
                 var target=trace.MoveLinked(new(n/2,1),new(0,dy));
                 try
                 {
-                    state=state.Edit(0,target,allowApproximation:true);
+                    state=state.Edit(0,target);
                 }
                 catch (ArithmeticException e) when (e.Message.StartsWith("Foldover"))
                 {
@@ -417,9 +413,6 @@ static class Program
 
         var bend=source.MoveLinked(new(1,1),new(0,480*scale));
         window.Request(bend);
-        Drain(rejected:true);
-        Check(window.Canvas.State==joined && window.Status.Text.Contains("Allow larger bends"),"offer retry");
-        window.LargerBends.IsChecked=true;
         Drain();
         var approximate=window.Canvas.State!;
         Check(approximate.Approximate && approximate.ErrorBound<=approximate.PreviewLimit &&
@@ -435,12 +428,8 @@ static class Program
         var extra=approximate.Bind(new([Cubic.Line(new(200,800),new(1100,830))]));
         Check(extra.Approximate && extra.Map==approximate.Map && extra.Pixels.SequenceEqual(approximate.Pixels),
             "bind preserves approximate frame");
-        Reject(()=>extra.Edit(0,bend),"strict bind restoration");
-        window.LargerBends.IsChecked=false;
-        window.Request(bend);
-        Drain(rejected:true);
-        Check(window.Canvas.State==approximate && window.Accuracy.Text.Length>0,"strict retry retains label");
-        Press(window.Discard);
+        Reject(()=>extra.Edit(0,bend,allowApproximation:false),"strict bind restoration");
+        Check(extra.Edit(0,bend).Approximate,"automatic preview after binding");
         Press(window.Undo);
         Check(window.Canvas.State==joined && window.Accuracy.Text=="","undo approximate preview");
 
@@ -448,37 +437,24 @@ static class Program
         window.AddAnchor(new(6,390));
         window.AddAnchor(new(1528,420));
         Press(window.Finish);
-        window.LargerBends.IsChecked=true;
         Press(window.BindButton);
         var edge=window.Canvas.State!.Features[0].Path;
         Trace Translate(double y)=>edge.Transform(p=>p+new Point(0,y));
         window.Request(Translate(10));
         Drain(rejected:true);
-        Check(window.Status.Text.Contains("folds"),"fixed edge fold");
+        Check(window.Status.Text.Contains("folds") && window.Canvas.Preview==original,"fixed edge fold");
         Press(window.Discard);
-        Press(window.Undo);
-        Check(window.MoveEdges.IsEnabled,"edge choice after undo");
-        window.MoveEdges.IsChecked=true;
-        Press(window.BindButton);
-        Check(!window.MoveEdges.IsEnabled && window.Canvas.Preview==original,"moving edge bind");
-        window.Request(Translate(320));
+        window.Request(Translate(3));
         Drain();
         var shifted=window.Canvas.State!;
-        Check(shifted.MovingEdges && !shifted.Pixels.SequenceEqual(photo.Original),"large edge move");
-        for (int k=0;k<=1000;k++)
+        Check(shifted.Map.Width==photo.Width && shifted.Map.Height==photo.Height &&
+              !shifted.Pixels.SequenceEqual(photo.Original),"fixed domain during automatic preview");
+        for (int i=0;i<=100;i++)
         {
-            var p=edge.Parts[0].At(k/1000.0);
-            Check((shifted.Map.Forward(p)-p-new Point(0,320)).Length<=shifted.PreviewLimit,"edge target");
+            double x=photo.Width*i/100.0, y=photo.Height*i/100.0;
+            foreach (var p in new Point[]{new(x,0),new(x,photo.Height),new(0,y),new(photo.Width,y)})
+                Check(shifted.Map.Forward(p)==p && shifted.Map.Inverse(p)==p,"fixed photo perimeter");
         }
-        Check(shifted.Map.Inverse(new(750,1)).Y<0,"exposed original edge");
-        Reject(()=>shifted.Bind(new([Cubic.Line(new(690,1),new(790,1))])),"extended pixels");
-        var added=shifted.Bind(new([Cubic.Line(new(500,800),new(900,800))]));
-        Check(added.Map==shifted.Map && added.Pixels.SequenceEqual(shifted.Pixels),"moving edge preview bind");
-        Press(window.Undo);
-        Check(window.Canvas.Preview==original && window.Canvas.State!.MovingEdges,"edge undo");
-        window.Request(Translate(320));
-        Drain();
-        shifted=window.Canvas.State!;
         var image=window.Canvas.Preview;
         Press(window.Draw);
         window.AddAnchor(new(500,800));
@@ -486,17 +462,17 @@ static class Program
         Press(window.Finish);
         Press(window.Guard);
         Check(window.Canvas.Preview==image && window.Canvas.State!.Features[1].Protected &&
-              !window.Directions.IsEnabled && !window.MoveEdges.IsEnabled,"protect after moving edges");
+              !window.Directions.IsEnabled,"protect after fixed-edge edit");
         Press(window.Undo);
         Check(window.Canvas.State==shifted && window.Guard.IsEnabled,"undo preview protection");
         Press(window.Guard);
         window.List.SelectedIndex=0;
-        window.Request(Translate(318));
+        window.Request(Translate(2));
         Drain();
         var revised=window.Canvas.State!;
-        Check((revised.Map.Forward(shifted.Map.Inverse(new(700,800)))-new Point(700,800)).Length<1e-7,"padded protection");
+        Check((revised.Map.Forward(shifted.Map.Inverse(new(700,800)))-new Point(700,800)).Length<1e-7,"fixed-edge protection");
         Press(window.Undo);
-        Check(window.Canvas.Preview==image && window.Canvas.State!.MovingEdges,"edge undo");
+        Check(window.Canvas.Preview==image && window.Canvas.State!.Features[1].Protected,"edge undo");
         window.Close();
     }
 }

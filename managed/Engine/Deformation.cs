@@ -165,27 +165,6 @@ public sealed class Mapping
         return inverse.Value.Find(p);
     }
 
-    // Reject traces on extrapolated edge pixels. The spectral norm of an
-    // inverse 2D Jacobian is its forward norm divided by its determinant.
-    public void CheckInverseInset(Cubic trace,int inset,CancellationToken token)
-    {
-        double stretch=(1+DisplacementSlope)/MinimumAreaRatio;
-        void Check(Cubic part,int depth)
-        {
-            token.ThrowIfCancellationRequested();
-            var mid=part.At(.5);
-            var p=Inverse(mid);
-            double clearance=Math.Min(Math.Min(p.X,Width-p.X),Math.Min(p.Y,Height-p.Y))-inset;
-            if (clearance>=part.Radius(mid)*stretch) return;
-            if (clearance<0 || depth>=16)
-                throw new ArgumentException("Trace inside the original photo, away from extended edges.");
-            var (a,b)=part.Split();
-            Check(a,depth+1);
-            Check(b,depth+1);
-        }
-        Check(trace,0);
-    }
-
     private Triangle Destination(Face f) => new(vertices[f.A], vertices[f.B], vertices[f.C]);
 
     // Three non-collinear stationary points determine an affine map. A curved

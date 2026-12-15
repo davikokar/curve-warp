@@ -66,12 +66,6 @@
    <StackPanel DockPanel.Dock="Top">
     <Button x:Name="BindButton" Content="Bind curve" Background="#196A92" Click="Bind"/>
     <Button x:Name="Guard" Content="Protect feature" Click="Protect" ToolTip="Keep the traced feature at its current position during later corrections."/>
-    <CheckBox x:Name="LargerBends" Margin="5,9,0,0" Foreground="#ECEEF1" Content="Allow larger bends"
-      Checked="AllowBends" ToolTip="Allow up to half a preview pixel of error between sampled points on moving curves. Turning this off restores strict checks for future edits."/>
-    <TextBlock Margin="24,2,0,0" Foreground="#B8BEC6" Text="Up to 0.5 preview px error"/>
-    <CheckBox x:Name="MoveEdges" Margin="5,9,0,0" Foreground="#ECEEF1" Content="Let photo edges move"
-      ToolTip="Choose before binding the first moving curve. Exposed areas repeat the nearest edge pixels. The canvas size stays fixed."/>
-    <TextBlock Margin="24,2,0,0" Foreground="#B8BEC6" Text="Extends edge pixels"/>
     <TextBlock Text="Curves" Margin="4,16,0,7" FontWeight="SemiBold"/>
    </StackPanel>
    <ListBox x:Name="List" Background="#1E2022" Foreground="White" BorderThickness="0" SelectionChanged="SelectFeature" Margin="3"/>

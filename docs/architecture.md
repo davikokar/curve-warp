@@ -53,6 +53,8 @@ Binding in preview coordinates uses the accepted inverse mapping. Reject untrace
 
 The [headless binding session](binding-history.md) captures source correspondence and initial targets against the accepted map without replacing it. Each edit solves all active targets in one original-coordinate domain. The session retains immutable bind maps for correspondence and exact restoration of the latest bind state. The renderer inverts only the current map and samples the original once. Initial protection defines the mesh. The [editor](editor.md) also accepts read-only protection on the current preview. It captures original correspondence and fixed destinations without changing the mesh, energy or accepted frame.
 
+The standalone editor fixes the mesh perimeter to the original photo bounds throughout the session. Preview resolution and zoom do not change those bounds.
+
 ## 4. Native interaction protocol
 
 1. Inspect host mode, depth, selection, layer extent, origin, channels and large-coordinate support. Reject unsupported configurations before starting. Initially exercise an unselected opaque raster layer. Test masks and transparency separately.

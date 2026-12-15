@@ -22,7 +22,6 @@ public partial class Editor : Window
     private Frame? previousFrame,transaction;
     private P? pan;
     private bool drawing,fit=true,busy,loading;
-    private bool retryAccuracy;
     private Session? State => Canvas.State;
     private Trace? Active => Canvas.Draft ?? (Canvas.Selected>=0 ? State!.Features[Canvas.Selected].Path : null);
     private bool Editable => Canvas.Selected<0 || !State!.Features[Canvas.Selected].Protected;
@@ -47,8 +46,6 @@ public partial class Editor : Window
         BindButton.IsEnabled=ready && !drawing && Canvas.Selected<0 && Canvas.Draft!=null;
         Guard.IsEnabled=BindButton.IsEnabled;
         Directions.IsEnabled=ready && Canvas.Selected>=0 && Editable && Canvas.Draft==null;
-        LargerBends.IsEnabled=ready;
-        MoveEdges.IsEnabled=ready && State!.CanChangeEdges;
         Accuracy.Text=!Canvas.Compare && State is { Approximate:true } current
             ? $"Approximate · ≤ {Math.Ceiling(current.ErrorBound*100)/100:F2} original px":"";
         List.IsEnabled=ready && !drawing && Canvas.Draft==null;
@@ -97,9 +94,6 @@ public partial class Editor : Window
     {
         queue.Cancel();
         previousFrame=transaction=null;
-        LargerBends.IsChecked=false;
-        MoveEdges.IsChecked=session.MovingEdges;
-        retryAccuracy=false;
         Canvas.Selected=-1;
         Canvas.First=null;
         Canvas.Draft=null;
@@ -205,7 +199,6 @@ public partial class Editor : Window
     private void Cancel(object sender,RoutedEventArgs e)
     {
         queue.Cancel();
-        retryAccuracy=false;
         busy=false;
         if (transaction!=null) ShowFrame(transaction);
         transaction=null;
@@ -231,6 +224,7 @@ public partial class Editor : Window
     {
         var frame=previousFrame!;
         previousFrame=null;
+        int selected=List.SelectedIndex;
         List.SelectedIndex=-1;
         if (frame.State.Features.Length<List.Items.Count)
         {
@@ -239,7 +233,7 @@ public partial class Editor : Window
             List.Items.RemoveAt(List.Items.Count-1);
         }
         ShowFrame(frame);
-        if (Canvas.Draft==null && List.Items.Count>0) List.SelectedIndex=List.Items.Count-1;
+        if (Canvas.Draft==null && List.Items.Count>0) List.SelectedIndex=selected>=0?selected:List.Items.Count-1;
         Refresh("Last change undone.");
     }
 
@@ -249,12 +243,11 @@ public partial class Editor : Window
     private void CaptureTrace(bool protect)
     {
         var path=Canvas.Draft!;
-        bool moveEdges=MoveEdges.IsChecked==true;
         var state=State!;
         var image=Canvas.Preview!;
         busy=true;
         Refresh("Checking trace…");
-        queue.Submit(t=>new(state.Bind(path,protect,t,moveEdges),image),frame=>
+        queue.Submit(t=>new(state.Bind(path,protect,t),image),frame=>
         {
             previousFrame=new(state,image);
             ShowFrame(frame);
@@ -278,17 +271,9 @@ public partial class Editor : Window
         catch (ArgumentException ex) { Refresh(ex.Message,true); }
     }
 
-    private void AllowBends(object sender,RoutedEventArgs e)
-    {
-        if (retryAccuracy && Canvas.Invalid && Canvas.Selected>=0 && Canvas.Draft is Trace path)
-            Request(path);
-    }
-
     internal void Request(Trace path)
     {
         var state=State!;
-        bool approximate=LargerBends.IsChecked==true;
-        retryAccuracy=false;
         transaction??=new(state,Canvas.Preview!);
         int id=Canvas.Selected;
         Canvas.Draft=path;
@@ -308,7 +293,7 @@ public partial class Editor : Window
         Refresh("Updating preview…");
         queue.Submit(token=>
         {
-            var next=state.Edit(id,path,token,allowApproximation:approximate);
+            var next=state.Edit(id,path,token);
             return new(next,PhotoFile.Bitmap(next.Photo,next.Pixels));
         },frame=>
         {
@@ -336,16 +321,12 @@ public partial class Editor : Window
                 transaction=null;
             }
             Canvas.Invalid=true;
-            retryAccuracy=ex is CurveAccuracyException && !approximate;
             string reason=ex.Message switch
             {
-                _ when retryAccuracy=>"Cannot match within 0.05 original px. Enable Allow larger bends to retry.",
                 _ when ex is CurveAccuracyException=>"Cannot match within half a preview pixel. Try a longer segment or a gentler bend.",
                 var m when m.StartsWith("Incompatible")=>"Check other targets, protected features and fixed borders for conflicts.",
                 var m when m.StartsWith("Protection budget")=>"The protected curve would move too far. Adjust the target.",
-                var m when m.StartsWith("Foldover") && !state.MovingEdges=>
-                    "The image folds. For more room near borders, choose Let photo edges move before the first binding.",
-                var m when m.StartsWith("Foldover")=>"The image folds even with moving edges. Change the direction or reduce the move.",
+                var m when m.StartsWith("Foldover")=>"The image folds. Try a smaller move or leave more room near the fixed edges.",
                 _=>ex.Message
             };
             Refresh($"Curve {id+1} rejected. {reason} Last valid preview retained. Esc to clear.",true);

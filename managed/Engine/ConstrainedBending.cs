@@ -13,6 +13,7 @@ internal sealed class ConstrainedBending : ISparseSystem
     private readonly ConformingMesh mesh;
     private readonly BendingSystem energy;
     private readonly Point[] samples;
+    private readonly InfluencePlan? influence;
     private readonly List<Rule> rules = new();
     private readonly int[] remaining;
     private readonly ISparseMatrix? matrix;
@@ -21,13 +22,16 @@ internal sealed class ConstrainedBending : ISparseSystem
     public int Size => remaining.Length;
     public int Free => Size;
 
-    public ConstrainedBending(ConformingMesh mesh, BendingSystem energy, Point[] samples, CancellationToken token)
+    public ConstrainedBending(ConformingMesh mesh, BendingSystem energy, Point[] samples, CancellationToken token,
+        InfluencePlan? influence=null)
     {
         this.mesh = mesh;
         this.energy = energy;
         this.samples = samples;
+        this.influence=influence;
         rows = Enumerable.Range(0,energy.Size).Select(_ => new Dictionary<int,double>()).ToArray();
         foreach (var (i,j,value) in energy.Entries()) rows[i].Add(j,value);
+        influence?.AddDiagonal(energy,rows);
         var removed = new bool[energy.Size];
         foreach (int n in Enumerable.Range(0,samples.Length).OrderBy(i => samples[i].X).ThenBy(i => samples[i].Y))
         {
@@ -134,7 +138,9 @@ internal sealed class ConstrainedBending : ISparseSystem
 
     public Mapping Solve(Point[] targets, CancellationToken token, MetricBending? metric, out int iterations)
     {
-        var d = LinearSolve(targets,new Point[energy.Size],token);
+        var rhs=new Point[energy.Size];
+        influence?.AddLoads(energy,samples,targets,rhs);
+        var d = LinearSolve(targets,rhs,token);
         iterations = 0;
         if (metric != null)
         {

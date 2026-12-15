@@ -29,7 +29,30 @@ python benchmarks/editor_trial.py
 3. Choose **Protect feature** to keep the traced feature where it appears now. You can do this before or after deformation. Press P to start a new trace, finish it with Enter, then protect it. Green denotes a protected trace. Select a bound curve in the list to resume editing. Ctrl+Z immediately after protection returns to the editable trace.
 4. Choose **Bind curve**. The photograph stays unchanged. Drag the selected gold line between controls to translate the entire target. Drag squares or circles to reshape it, or use Best fit, Horizontal or Vertical. Press and hold the original comparison button or O to view the uncorrected photo without overlays. Release to return. Before the first correction only the overlays change. **Overlays on/off** (Ctrl+H) shows or hides the curves while preserving the correction. Draw and bind further curves on the accepted preview. Select earlier curves in the list.
 5. Larger bends are supported automatically. A gold **Approximate** label shows the continuous error bound in original pixels when a bend needs the wider preview tolerance.
-6. A rejected target appears red over the last accepted pixels. Adjust it or press Esc. Esc during a drag restores its starting frame. Use **Undo** (Ctrl+Z) and **Redo** (Ctrl+Y) to step through up to 50 completed operations. Undoing a binding returns to the editable trace. Opening another image or closing loses session state. No export or Photoshop operations.
+6. A rejected target appears red over the last accepted pixels. Adjust it or press Esc. Esc during a drag restores its starting frame. Use **Undo** (Ctrl+Z) and **Redo** (Ctrl+Y) to step through up to 50 completed operations. Undoing a binding returns to the editable trace. Opening another image or closing loses session state. The standalone editor can save a preview PNG. Photoshop integration remains separate.
+
+### Influence and editor controls · v0.5-M3
+
+FR-DEF-001/004/008/016/019–024/026/028/037/042, FR-STR-003, FR-VIS-004, FR-UI-006/009, FR-HIST-001–003, AC-005–009/016/018/023/024.
+
+Build the solution normally for the automated checks. Append `-p:BaseOutputPath=bin/Influence/` to the Release build for the separate test executable at `managed/Desktop/bin/Influence/Release/net9.0-windows/CurveWarp.Desktop.exe`.
+
+1. Bind a feature and select its row. Under **Properties**, replace **Full** with a positive radius in original image pixels. Press Enter or **Set**. Gold text indicates an uncommitted value. Esc in the box restores the current setting. **Full** restores the previous unrestricted behavior. Each new moving curve starts at Full. Hidden curves keep their settings and remain active.
+2. Turn on **Grid** to see how the correction moves a regular grid drawn in original coordinates. Try a smaller radius to concentrate the correction near the feature. Smooth falloff wraps around both endpoints. A radius too narrow for the mesh or the requested movement can cause a rejection. Increase the radius or reduce the movement. The editor keeps the last accepted result and never increases a manual radius on its own.
+3. Each moving curve has its own setting. For an exact stationary exterior, set a finite radius for **every** moving curve. A Full curve allows the shared solution to extend across the image. Protection and the fixed edges still apply. The [solver notes](algorithms.md#fixed-influence-in-the-editor) describe how overlap and the conservative cutoff work.
+4. **Two references…** starts with cyan points at the ends of the selected target. Drag either along the curve. Press Enter or **Straighten through points** to project onto their line. Esc cancels. Coincident references and projections that collapse or reverse the trace are rejected. A successful fit takes one Undo step.
+5. **Reset all** removes all curves and restores the original preview in one undoable step. **Cancel session** closes the photo and clears history after confirmation when edits are present. **Cancel** in the upper toolbar still cancels just the current edit.
+6. **Apply preview…** writes a new opaque RGB8 PNG from the accepted strict preview without overlays. It refuses existing filenames, invalid drafts, unfinished work and approximate solutions. The preview is capped at 1024 px on the longer side and carries no original ICC profile or metadata. It cannot resume an editing session. Full-resolution rendering and Apply to the active Photoshop layer remain open.
+
+#### M3 verification
+
+On Windows x64 with SDK 9.0.321, the 500 × 500 RGB8 fixture translates a 200 px horizontal line by 5 px with a 100 px radius. Across the five reference distances on a normal and two end caps, maximum position discrepancy was 0.045125 px. Every pixel center outside the capsule had identical RGB bytes. Tests cover per-curve radii, disjoint edits, overlapping targets in reverse edit and binding order, mixed Full and finite settings, protection after deformation, cancelled and invalid settings and restoring Full.
+
+The editor harness checks reference preservation and cancellation, an infeasible radius, history, grid display, Reset all, session clearing and an exported 1024 × 682 PNG decoded back to the exact preview bytes with the grid enabled. It also checks overwrite refusal and the approximate export gate. Review `preview.grid.png` and `preview.export.png` under the new ignored build/editor-* directory. These offscreen tests drive the placement and command methods. Physical dragging, native dialogs and sustained editing on large photographs need hands-on testing.
+
+The expanded editor test process peaked at 742.6 MiB. On the separate 512² photographic fixture, cached edits including bitmap creation measured 14.50 ms median and 17.04 ms p95. SSIM improved from .61740 to .97839. Timings exclude display presentation.
+
+The Full setting retained 25 strict results, 27 approximate results and two rejected folds in the 54-bend sweep (9.07 s, 343.6 MiB peak). The photo, Bézier binding, binding history and continuous constraint Python regressions passed. Both Release builds completed with zero warnings and errors. SHA-256 checks matched all ten desktop files in the Influence output to the standard Release build.
 
 ### Editing existing curves · v0.5-M2
 

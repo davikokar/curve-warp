@@ -15,7 +15,7 @@ public partial class Editor
         ShowFrame(frame);
         foreach (var feature in frame.State.Features)
             List.Items.Add($"{List.Items.Count+1}    "+(feature.Protected?"Protected":"Bound")+
-                (feature.Visible?"":"   · Hidden"));
+                (feature.Radius is double radius?$"   · {radius:G5} px":"")+(feature.Visible?"":"   · Hidden"));
         List.SelectedIndex=selected;
     }
 
@@ -70,7 +70,10 @@ public partial class Editor
         {
             busy=false;
             transaction=null;
-            Refresh($"Change rejected. {ex.Message} Previous correction retained.",true);
+            string reason=ex.Message.StartsWith("Incompatible") || ex.Message.StartsWith("Foldover")
+                ? "Check the other curves, fixed edges and protection. Try a larger influence radius."
+                : ex.Message;
+            Refresh($"Change rejected. {reason} Previous correction retained.",true);
         });
     }
 

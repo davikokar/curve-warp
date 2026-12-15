@@ -223,6 +223,19 @@ public sealed record Trace(ImmutableArray<Cubic> Parts)
             Direction.Vertical=>new(0,1),
             _=>new(Math.Cos(angle),Math.Sin(angle))
         };
+        return Project(center,axis);
+    }
+
+    public Trace Through(Point first,Point second)
+    {
+        var line=second-first;
+        if (!(line.Length>1e-6) || !double.IsFinite(line.Length))
+            throw new ArgumentException("Choose two distinct reference positions.");
+        return Project(first,line*(1/line.Length));
+    }
+
+    private Trace Project(Point center,Point axis)
+    {
         double Dot(Point p)=>p.X*axis.X+p.Y*axis.Y;
         double sign=Math.Sign(Dot(Parts[^1].D-Parts[0].A));
         foreach (var c in Parts)

@@ -57,6 +57,16 @@ For normalized distance t clamped to [0,1], use smooth weight 1−3t²+2t³ or l
 
 Pin all geometry needed to keep Fixed regions unchanged. Copy protected pixels exactly and verify continuity at mask edges. Feather outside the protected core. Warn if a movable hard constraint conflicts with protection.
 
+### Fixed influence in the editor
+
+[InfluencePlan](../managed/Engine/InfluencePlan.cs) uses frozen original sample positions in pixels. For each mesh vertex, project onto the nearest segment of each finite curve's sampled polyline with the segment parameter clamped to [0,1]. This gives circular endpoint caps. Use the cubic smooth weight above at distance divided by radius. Interpolate the two corresponding hard-sample displacement vectors with the same segment parameter.
+
+Let wᵢ be the weights, dᵢ the interpolated displacements and g = Σ wᵢ dᵢ / max(1, Σ wᵢ). Add λ‖D−g‖²/2 to the original bending objective at each free vertex. Add λ to the diagonal and λg to the load before constraint elimination. The initial trial uses λ = 0.1 for exclusively finite curves and 0.1 max(wᵢ) when Full curves are present. All-Full sessions use the unchanged bending system. This preference guides the common solve. Hard samples, continuous residual checks, protection, boundaries and foldover tests remain mandatory. The reference profile is a preference and actual motion can differ under other constraints.
+
+When every moving curve has finite support, a free vertex must fit inside at least one source sample's radius with clearance for its longest incident edge. Each triangle incident to that vertex lies inside the same convex disc. All other vertices are pinned. Consequently no moving triangle reaches beyond the union of the requested supports and unchanged faces copy original pixels directly. The test is conservative near the edge and for narrow bands. Smooth weights use sampled chords, so a tightly curved trace can differ from the sampled profile. A Full curve makes the global domain available, including outside finite curves' bands.
+
+Radius changes invalidate the constrained factor. New targets reuse the prepared nearest-segment weights and factor. The method currently scans source segments during preparation and stores nonzero vertex contributions. The preference constant and memory cost on dense sessions remain experimental. The experimental corrected metric and alternative priors are excluded from this trial.
+
 ## 4. Initial numerical formulation
 
 Let D contain X and Y displacement columns. L is a discrete Laplace operator. For an irregular mesh use stiffness K and positive lumped mass M with Q = KᵀM⁻¹K. The uniform reference harness uses Q = LᵀL on the free grid. Document boundary treatment because it changes the solution.

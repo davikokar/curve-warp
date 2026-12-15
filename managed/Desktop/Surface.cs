@@ -13,6 +13,34 @@ public sealed class Surface : FrameworkElement
     internal BitmapSource? Original,Preview;
     internal int Selected=-1;
     internal bool Compare,Hidden,Invalid,ShowSources;
+    internal bool ShowGrid;
+    internal P[]? References;
+
+    private void DrawGrid(DrawingContext dc)
+    {
+        var map=State!.Map;
+        var geometry=new StreamGeometry();
+        double pitch=Math.Max(map.Width,map.Height)/16.0;
+        using (var context=geometry.Open())
+        {
+            void Lines(bool vertical,int span,int length)
+            {
+                int steps=(int)Math.Ceiling(length*12/pitch);
+                for (double u=pitch;u<span;u+=pitch)
+                {
+                    Point At(double t)=>Screen(map.Forward(vertical ? new(u,t) : new(t,u)));
+                    context.BeginFigure(At(0),false,false);
+                    for (int i=1;i<=steps;i++) context.LineTo(At((double)i*length/steps),true,false);
+                }
+            }
+            Lines(true,map.Width,map.Height);
+            Lines(false,map.Height,map.Width);
+        }
+        dc.PushOpacity(.55);
+        dc.DrawGeometry(null,new Pen(Brushes.Black,2.5),geometry);
+        dc.DrawGeometry(null,new Pen(Brushes.White,1),geometry);
+        dc.Pop();
+    }
     internal Trace? Draft;
     internal P? First;
     internal Point Screen(P p)
@@ -49,6 +77,7 @@ public sealed class Surface : FrameworkElement
         var p=State.Photo;
         dc.DrawImage(Compare?Original:Preview,new Rect(Screen(default),Screen(new(p.Width,p.Height))));
         if (Hidden || Compare) return;
+        if (ShowGrid) DrawGrid(dc);
         var outline=new Pen(Brushes.Black,3.5);
         void Path(Trace trace,Brush brush,bool selected)
         {
@@ -91,9 +120,18 @@ public sealed class Surface : FrameworkElement
             }
             if (i==Selected && Draft!=null) continue;
             Path(feature.Path,feature.Protected?Brushes.SpringGreen:i==Selected?Brushes.Gold:Brushes.DeepSkyBlue,
-                i==Selected && !feature.Protected);
+                i==Selected && !feature.Protected && References==null);
         }
         if (Draft!=null) Path(Draft,Invalid?Brushes.OrangeRed:Selected<0?Brushes.Cyan:Brushes.Gold,true);
         else if (First is P start) Anchor(start,Brushes.Cyan);
+        if (References is { } refs)
+        {
+            var a=Screen(refs[0]);
+            var b=Screen(refs[1]);
+            dc.DrawLine(new Pen(Brushes.Black,3),a,b);
+            dc.DrawLine(new Pen(Brushes.Cyan,1.5){DashStyle=DashStyles.Dash},a,b);
+            foreach (var q in new[]{a,b})
+                dc.DrawEllipse(Brushes.Cyan,new Pen(Brushes.Black,2),q,7,7);
+        }
     }
 }

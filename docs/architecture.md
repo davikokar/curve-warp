@@ -67,6 +67,12 @@ The dispatcher owns the published and requested history positions. A move reques
 
 The editing session holds an editable target and a separate source display trace per feature. Source evaluation continues to use the immutable engine binding. [Anchor types and parameter knots](../managed/Editing/Trace.cs) travel with the edited trace through history. A future session format must save those knots and the captured correspondence needed for exact evaluation. Row numbers are local indices and must not become persistent IDs.
 
+### Influence and standalone output · v0.5-M3
+
+The editing session stores a nullable original-pixel radius per moving feature. Null selects Full. A radius change forks the engine, recomputes all active targets on the existing mesh, and publishes one validated revision through the preview queue. Checkpoints retain the settings and accepted mapping. The disposable constrained factor owns the influence plan. A future session format must restore radii together with target correspondence.
+
+Two-point placement is provisional view state. Committing the projection uses the normal target transaction. The deformation grid samples the accepted forward map and never enters the raster. Standalone Apply preview encodes a strict accepted preview to a sibling temporary file and publishes by move without replacement. Session cancellation releases editor state. Neither operation invokes a host callback or implements the final Apply protocol below.
+
 ## 4. Native interaction protocol
 
 1. Inspect host mode, depth, selection, layer extent, origin, channels and large-coordinate support. Reject unsupported configurations before starting. Initially exercise an unselected opaque raster layer. Test masks and transparency separately.

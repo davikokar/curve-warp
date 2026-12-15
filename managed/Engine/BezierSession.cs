@@ -51,6 +51,7 @@ public sealed class BezierSession
         public readonly bool Preview = preview;
         public readonly bool Protection = protection;
         public int Guard=-1;
+        public double? Radius;
         public double ChordError;
         public readonly List<Sample> Samples = new();
         public Request Target = new(new Cubic[path.Length],true);
@@ -200,13 +201,13 @@ public sealed class BezierSession
         return curves.Count-1;
     }
 
-    private void RememberConfiguration()
+    private void RememberConfiguration(bool retainFactor=false)
     {
         foreach (var binding in curves) binding.AtBind = binding.Target;
         atBind = Current;
         bindError = ErrorBound;
         bindProtection = ProtectionBound;
-        prepared = null;
+        if (!retainFactor) prepared = null;
     }
 
     // Space equations along the original domain, even for a compressed
@@ -320,6 +321,38 @@ public sealed class BezierSession
         return Solve(edited,request,limit,token);
     }
 
+    public BezierSession WithRadius(int id,double? radius,double limit,CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (curves[id].Protection || prior!=null || correctedMetric)
+            throw new ArgumentException("Influence requires an editable curve and the standard solver.");
+        if (radius is double r && (!double.IsFinite(r) || r<=0))
+            throw new ArgumentException("Enter a positive radius in original pixels.");
+        var next=Fork(false);
+        next.curves[id].Radius=radius;
+        next.Solve(null,default,limit,token);
+        next.RememberConfiguration(retainFactor:true);
+        return next;
+    }
+
+    private ConstrainedBending PrepareConstraints(CancellationToken token)
+    {
+        var points=curves.SelectMany(c=>c.Samples.Select(s=>s.Source)).ToArray();
+        var bands=new List<InfluencePlan.Band>();
+        bool localOnly=true;
+        int start=0;
+        foreach (var curve in curves)
+        {
+            if (curve.Radius is double radius) bands.Add(new(start,curve.Samples.Count,radius));
+            else if (!curve.Protection) localOnly=false;
+            start+=curve.Samples.Count;
+        }
+        if (bands.Count==0) return new(mesh!,energy!,points,token);
+        var plan=new InfluencePlan(mesh!,energy!,points,bands,localOnly,token);
+        var active=localOnly ? new BendingSystem(mesh!,plan.Pinned,step,token) : energy!;
+        return new(mesh!,active,points,token,plan);
+    }
+
     public Mapping ResetTarget(int id,double limit,CancellationToken token)
     {
         var curve=curves[id];
@@ -372,8 +405,7 @@ public sealed class BezierSession
             EnsureDomain(token);
             if (prepared == null)
             {
-                var points = curves.SelectMany(c => c.Samples.Select(s => s.Source)).ToArray();
-                prepared = new(mesh!,energy!,points,token);
+                prepared = PrepareConstraints(token);
                 Preparations++;
             }
             var targets = new List<Point>();

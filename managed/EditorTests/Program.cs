@@ -237,6 +237,81 @@ static class Program
         Check(strict+approximate==52 && folds==2 && strong>0,"large bend sweep");
     }
 
+    static void Influence()
+    {
+        var bytes=new byte[500*500*3];
+        new Random(981).NextBytes(bytes);
+        var photo=new Photo(500,500,500,500,bytes);
+        var line=new Trace([Cubic.Line(new(150,200),new(350,200))]);
+        var moved=line.Transform(p=>p+new Point(0,5));
+        var bound=new Session(photo).Bind(line);
+        var local=bound.SetRadius(0,100);
+        var state=local.Edit(0,moved);
+        Check(local.Map.Identity && state.Preparations==local.Preparations,"radius preparation reuse");
+        double max=0;
+        for (int j=0;j<=4;j++)
+        {
+            double t=j*.25;
+            foreach (var p in new Point[]{new(250,200+100*t),new(150-100*t,200),new(350+60*t,200+80*t)})
+            {
+                var d=state.Map.Forward(p)-p;
+                max=Math.Max(max,(d-new Point(0,5*(1-3*t*t+2*t*t*t))).Length);
+            }
+        }
+        Console.WriteLine($"Smooth radius 100, 5 px translation, profile and cap max error {max:F6} px");
+        Check(max<=.1,"smooth falloff profile");
+        for (int y=0;y<500;y++)
+        for (int x=0;x<500;x++)
+        {
+            var p=new Point(x+.5,y+.5);
+            if ((p-new Point(Math.Clamp(p.X,150,350),200)).Length<100) continue;
+            int offset=3*(500*y+x);
+            Check(state.Pixels.Slice(offset,3).SequenceEqual(bytes.AsSpan(offset,3)),"unchanged exterior");
+        }
+        Check(state.SetRadius(0,null).Pixels.SequenceEqual(bound.Edit(0,moved).Pixels),"restore unrestricted");
+        Reject(()=>state.SetRadius(0,double.NaN),"nonfinite radius");
+        Reject(()=>state.SetRadius(0,0),"zero radius");
+        Reject(()=>state.SetRadius(0,1),"infeasible radius");
+        var other=line.Transform(p=>p+new Point(0,75));
+        var lowered=other.Transform(p=>p+new Point(0,-3));
+        var pair=bound.Bind(other).SetRadius(0,100).SetRadius(1,80);
+        var both=pair.Edit(0,moved).Edit(1,lowered);
+        var reverse=pair.Edit(1,lowered).Edit(0,moved);
+        Check(both.Pixels.SequenceEqual(reverse.Pixels),"overlap edit order");
+        var reordered=new Session(photo).Bind(other).Bind(line).SetRadius(0,80).SetRadius(1,100)
+            .Edit(0,lowered).Edit(1,moved);
+        Check(both.Pixels.SequenceEqual(reordered.Pixels),"overlap binding order");
+        var distant=line.Transform(p=>p+new Point(0,200));
+        var apart=bound.Bind(distant).SetRadius(0,70).SetRadius(1,70).Edit(0,moved);
+        var also=apart.Edit(1,distant.Transform(p=>p+new Point(0,3)));
+        Check(apart.Pixels[..(500*300*3)].SequenceEqual(also.Pixels[..(500*300*3)]),"distant independence");
+        var mixed=bound.Bind(other).SetRadius(0,100).Edit(0,moved).Edit(1,lowered);
+        Check((mixed.Map.Forward(other.Parts[0].At(.5))-lowered.Parts[0].At(.5)).Length<.05,"mixed influence");
+        using var stop=new CancellationTokenSource();
+        stop.Cancel();
+        try { both.SetRadius(1,70,stop.Token); throw new Exception("radius cancellation"); }
+        catch (OperationCanceledException) {}
+        Check(both.Features[1].Radius==80 && both.Pixels.SequenceEqual(reverse.Pixels),"cancelled radius retained");
+        for (int i=0;i<=1000;i++)
+        {
+            double t=i/1000.0;
+            Check((both.Map.Forward(line.Parts[0].At(t))-moved.Parts[0].At(t)).Length<=.05 &&
+                (both.Map.Forward(other.Parts[0].At(t))-lowered.Parts[0].At(t)).Length<=.05,"overlap targets");
+        }
+        var held=state.Bind(other,true);
+        Check(held.Map==state.Map && held.Pixels.SequenceEqual(state.Pixels),"local capture unchanged");
+        var changed=held.Edit(0,moved.Transform(p=>p+new Point(0,1)));
+        Check((changed.Map.Forward(held.Source(1,0,.5))-other.Parts[0].At(.5)).Length<1e-7,"local guard");
+        var curved=new Trace([new Cubic(new(50,300),new(180,350),new(315,315),new(450,270))]);
+        var a=curved.Parts[0].At(.19);
+        var b=curved.Parts[0].At(.82);
+        var straight=curved.Through(a,b);
+        Check((straight.Parts[0].At(.19)-a).Length<1e-9 && (straight.Parts[0].At(.82)-b).Length<1e-9,
+            "two references preserved");
+        Reject(()=>curved.Through(a,a),"coincident references");
+        Reject(()=>curved.Through(new(0,0),new(0,1)),"reference reversal");
+    }
+
     static void CurveManagement()
     {
         var data=new byte[321*240*3];
@@ -388,6 +463,7 @@ static class Program
         if (args is ["--bends"]) { BendTrial(); return; }
         Controls();
         Queue();
+        Influence();
         History();
         CurveManagement();
         OddRaster();
@@ -611,6 +687,7 @@ static class Program
         Check(approximate.Approximate && approximate.ErrorBound<=approximate.PreviewLimit &&
               approximate.Features[0].Path==bend && !approximate.Pixels.SequenceEqual(joined.Pixels) &&
               window.Accuracy.Text.Contains("Approximate"),"approximate preview");
+        Check(!window.ApplyPreview.IsEnabled,"approximate export blocked");
         for (int j=0;j<bend.Parts.Length;j++)
         for (int k=0;k<=1000;k++)
         {
@@ -777,6 +854,70 @@ static class Program
         Check(window.List.Items.Count==1 && window.Canvas.Draft==null,"discard unbound trace");
         Press(window.Undo);
         Check(window.List.Items.Count==2,"undo after discarded trace");
+
+        window.SetPhoto(new(photo),original,"controls");
+        BindBow();
+        var start=window.Canvas.State!;
+        Press(window.TwoPoints);
+        window.PlaceReference(0,new(550,320));
+        window.PlaceReference(1,new(950,325));
+        var refs=window.Canvas.References!.ToArray();
+        Check(!window.ApplyPreview.IsEnabled && !window.DeleteButton.IsEnabled &&
+            window.Canvas.State==start,"references provisional");
+        Press(window.Discard);
+        Check(window.Canvas.References==null && window.Canvas.State==start,"cancel references");
+        Press(window.TwoPoints);
+        window.PlaceReference(0,new(550,320));
+        window.PlaceReference(1,new(950,325));
+        Press(window.TwoPoints);
+        var aligned=window.Canvas.State!;
+        var expected=start.Features[0].Path.Through(refs[0],refs[1]);
+        Check(EditHistory.Same(aligned.Features[0].Path,expected) &&
+            !aligned.Pixels.SequenceEqual(photo.Original),"reference command");
+        Press(window.Undo);
+        Check(window.Canvas.State==start,"undo reference fit");
+        Press(window.Redo);
+        window.Radius.Text="invalid";
+        Press(window.SetRadius);
+        Check(window.Canvas.State==aligned,"invalid radius preserved");
+        window.Radius.Text="1";
+        Press(window.SetRadius);
+        Check(window.Canvas.State==aligned && window.Radius.Text=="Full","infeasible radius preserved");
+        window.Radius.Text="240";
+        Press(window.SetRadius);
+        var local=window.Canvas.State!;
+        Check(local.Features[0].Radius==240 && window.FullRadius.IsEnabled &&
+            !local.Pixels.SequenceEqual(aligned.Pixels),window.Status.Text);
+        Press(window.GridButton);
+        Check(window.Canvas.ShowGrid && window.Canvas.State==local,"grid is display only");
+        panel.UpdateLayout();
+        var grid=new RenderTargetBitmap(1100,720,96,96,System.Windows.Media.PixelFormats.Pbgra32);
+        grid.Render(panel);
+        var gridEncoder=new PngBitmapEncoder();
+        gridEncoder.Frames.Add(BitmapFrame.Create(grid));
+        using (var stream=new FileStream(Path.ChangeExtension(output,"grid.png"),FileMode.CreateNew))
+            gridEncoder.Save(stream);
+        Press(window.Undo);
+        Check(window.Canvas.ShowGrid && window.Canvas.State==aligned && window.Radius.Text=="Full","undo radius");
+        Press(window.Redo);
+        Check(window.Radius.Text=="240","redo radius");
+        Press(window.FullRadius);
+        Check(window.Canvas.State!.Pixels.SequenceEqual(aligned.Pixels),"clear radius");
+        Press(window.Undo);
+        var export=Path.ChangeExtension(output,"export.png");
+        window.SavePreview(export);
+        var saved=PhotoFile.Load(export);
+        Check(saved.Width==photo.RasterWidth && saved.Height==photo.RasterHeight &&
+            saved.Original.SequenceEqual(local.Pixels),"overlay-free preview PNG");
+        try { window.SavePreview(export); throw new Exception("overwrote preview"); }
+        catch (IOException) {}
+        Press(window.ResetAll);
+        Check(window.Canvas.State!.Features.IsEmpty && window.Canvas.Preview==original,"reset all");
+        Press(window.Undo);
+        Check(window.Canvas.State==local && window.Radius.Text=="240","undo reset all");
+        window.ClearSession();
+        Check(window.Canvas.State==null && !window.Undo.IsEnabled && !window.ApplyPreview.IsEnabled &&
+            !window.GridButton.IsEnabled,"cancel session");
         window.Close();
     }
 }

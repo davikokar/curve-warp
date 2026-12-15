@@ -88,6 +88,9 @@ Use these terms in the [PRD](docs/prd.md), user interface, code and tests. A can
 | Deformation Field | Mapping assigning destination positions to source positions. |
 | Influence Region | Spatial extent where a correction may affect pixels. |
 | Influence Radius | Distance controlling the extent of a correction. |
+| Full | Editor setting that allows influence across the photograph while keeping image edges fixed. |
+| Deformation Grid | Display overlay showing where regularly spaced original image lines move under the accepted correction. |
+| Reference Positions | Two distinct points chosen on a target curve to define a straightening line. |
 | Influence Control Point | Position specifying local radius on one or both sides. |
 | Falloff Function | Profile describing declining influence with distance. |
 | Fixed Point / Region | Position or area constrained to remain unchanged. |

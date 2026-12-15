@@ -20,7 +20,7 @@ public sealed class Photo(int width,int height,int rasterWidth,int rasterHeight,
         Renderer.RenderPreview(map,original,RasterWidth,RasterHeight,token:token);
 }
 
-public sealed record Feature(Trace Path,bool Protected,Trace SourcePath,bool Visible=true);
+public sealed record Feature(Trace Path,bool Protected,Trace SourcePath,bool Visible=true,double? Radius=null);
 
 // Snapshots share read-only pixels and maps. Forked solves must run serially.
 public sealed class Session
@@ -158,6 +158,15 @@ public sealed class Session
         var next=engine.Fork();
         next.ResetTarget(id,PreviewLimit,token);
         return Publish(next,Features.SetItem(id,f with { Path=f.SourcePath }),token);
+    }
+
+    public Session SetRadius(int id,double? radius,CancellationToken token=default)
+    {
+        token.ThrowIfCancellationRequested();
+        var f=Movable(id);
+        if (f.Radius==radius) return this;
+        var next=engine.WithRadius(id,radius,PreviewLimit,token);
+        return Publish(next,Features.SetItem(id,f with { Radius=radius }),token);
     }
 
     public Session Delete(int id,CancellationToken token=default)

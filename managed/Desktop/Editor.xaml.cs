@@ -41,12 +41,12 @@ public partial class Editor : Window
 
     private void Refresh(string? message=null,bool error=false)
     {
-        bool idle=!loading && !busy && drag==null && pan==null && !Canvas.Compare;
-        bool ready=idle && State!=null;
+        bool idle=!loading && !busy && drag==null && pan==null && !Canvas.Compare && referenceDrag<0;
+        bool ready=idle && State!=null && Canvas.References==null;
         Draw.IsEnabled=ready && Canvas.First==null && Canvas.Draft==null && !drawing;
         Finish.IsEnabled=ready && drawing && Canvas.Draft!=null;
-        Discard.IsEnabled=!loading && (busy || drawing || Canvas.Draft!=null || drag!=null);
-        bool navigate=State!=null && !loading && drag==null && pan==null && !Canvas.Compare;
+        Discard.IsEnabled=!loading && (busy || drawing || Canvas.Draft!=null || drag!=null || Canvas.References!=null);
+        bool navigate=State!=null && !loading && drag==null && pan==null && !Canvas.Compare && Canvas.References==null;
         Undo.IsEnabled=navigate && (Navigation.CanUndo || busy && !restoring);
         Redo.IsEnabled=navigate && Navigation.CanRedo;
         BindButton.IsEnabled=ready && !drawing && Canvas.Selected<0 && Canvas.Draft!=null;
@@ -65,7 +65,8 @@ public partial class Editor : Window
             ? $"Approximate · ≤ {Math.Ceiling(current.ErrorBound*100)/100:F2} original px":"";
         List.IsEnabled=ready && !drawing && Canvas.Draft==null;
         Canvas.Cursor=drawing?Cursors.Cross:drag is { Id:null }?Cursors.SizeAll:Cursors.Arrow;
-        Overlays.IsEnabled=State!=null && !Canvas.Compare;
+        UpdateTools(idle);
+        Overlays.IsEnabled=State!=null && !Canvas.Compare && Canvas.References==null;
         Overlays.Content=Canvas.Hidden?"Overlays off":"Overlays on";
         Overlays.Background=Canvas.Hidden?Brushes.DimGray:Brushes.SteelBlue;
         OriginalButton.IsEnabled=State!=null;
@@ -85,7 +86,7 @@ public partial class Editor : Window
 
     private async void Open(object sender,RoutedEventArgs e)
     {
-        if (loading || busy || drag!=null || pan!=null) return;
+        if (loading || busy || drag!=null || pan!=null || referenceDrag>=0) return;
         var picker=new OpenFileDialog { Filter="RGB8 photographs|*.jpg;*.jpeg;*.png;*.bmp" };
         if (picker.ShowDialog(this)!=true) return;
         if (State!=null && (State.Features.Length>0 || Canvas.First!=null) &&
@@ -116,7 +117,8 @@ public partial class Editor : Window
         Canvas.Selected=-1;
         Canvas.First=null;
         Canvas.Draft=null;
-        Canvas.ShowSources=Canvas.Hidden=Canvas.Invalid=false;
+        Canvas.References=null;
+        Canvas.ShowGrid=Canvas.ShowSources=Canvas.Hidden=Canvas.Invalid=false;
         List.Items.Clear();
         Canvas.State=session;
         Canvas.Original=Canvas.Preview=original;
@@ -222,6 +224,14 @@ public partial class Editor : Window
 
     private void Cancel(object sender,RoutedEventArgs e)
     {
+        if (Canvas.References!=null)
+        {
+            Canvas.References=null;
+            referenceDrag=-1;
+            Canvas.ReleaseMouseCapture();
+            Refresh("Two-point straightening cancelled.");
+            return;
+        }
         queue.Cancel();
         bool binding=busy && !restoring && transaction==null;
         busy=false;
@@ -417,7 +427,7 @@ public partial class Editor : Window
             string reason=ex.Message switch
             {
                 _ when ex is CurveAccuracyException=>"Cannot match within half a preview pixel. Try a longer segment or a gentler bend.",
-                var m when m.StartsWith("Incompatible")=>"Check other targets, protected features and fixed borders for conflicts.",
+                var m when m.StartsWith("Incompatible")=>"Check other targets, protected features and fixed borders. A larger influence radius may help.",
                 var m when m.StartsWith("Protection budget")=>"The protected curve would move too far. Adjust the target.",
                 var m when m.StartsWith("Foldover")=>"The image folds. Try a smaller move or leave more room near the fixed edges.",
                 _=>ex.Message
@@ -428,7 +438,7 @@ public partial class Editor : Window
 
     private void Down(object sender,MouseButtonEventArgs e)
     {
-        if (State==null || loading || Canvas.Compare || drag!=null || pan!=null) return;
+        if (State==null || loading || Canvas.Compare || drag!=null || pan!=null || referenceDrag>=0) return;
         Canvas.Focus();
         P q=Pointer(e),p=Canvas.View.Image(q);
         if (e.ChangedButton==MouseButton.Middle || Keyboard.IsKeyDown(Key.Space))
@@ -439,6 +449,15 @@ public partial class Editor : Window
             return;
         }
         if (busy || Canvas.Hidden) return;
+        if (Canvas.References is { } refs)
+        {
+            if (e.ChangedButton!=MouseButton.Left) return;
+            int nearest=(p-refs[0]).Length<(p-refs[1]).Length ? 0 : 1;
+            if ((p-refs[nearest]).Length*Canvas.View.Scale<=12 && Canvas.CaptureMouse())
+                referenceDrag=nearest;
+            Refresh();
+            return;
+        }
         if (e.ChangedButton==MouseButton.Right && !drawing && !Canvas.Invalid)
         {
             AnchorMenu(q);
@@ -497,6 +516,7 @@ public partial class Editor : Window
             pan=q;
             Refresh();
         }
+        else if (referenceDrag>=0) PlaceReference(referenceDrag,Canvas.View.Image(q));
         else if (drag!=null) UpdateDrag(q,Keyboard.Modifiers);
     }
 
@@ -517,6 +537,13 @@ public partial class Editor : Window
     private void Up(object sender,MouseButtonEventArgs e)
     {
         if (!Canvas.IsMouseCaptured) return;
+        if (referenceDrag>=0)
+        {
+            referenceDrag=-1;
+            Canvas.ReleaseMouseCapture();
+            Refresh();
+            return;
+        }
         EndDrag();
     }
 
@@ -534,6 +561,7 @@ public partial class Editor : Window
 
     private void LostPointer(object sender,MouseEventArgs e)
     {
+        referenceDrag=-1;
         pan=null;
         if (drag!=null) Cancel(sender,new RoutedEventArgs());
         Refresh();
@@ -542,6 +570,14 @@ public partial class Editor : Window
     private void KeyPressed(object sender,KeyEventArgs e)
     {
         if (loading) return;
+        if (Radius.IsKeyboardFocusWithin)
+        {
+            if (e.Key==Key.Enter) CommitRadius(sender,e);
+            else if (e.Key==Key.Escape) { ResetInput(); Canvas.Focus(); }
+            else return;
+            e.Handled=true;
+            return;
+        }
         bool ctrl=Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
         if (ctrl && HistoryKey(e.Key))
         {
@@ -554,6 +590,7 @@ public partial class Editor : Window
         else if (e.Key==Key.F && drag==null) Fit(sender,e);
         else if (e.Key==Key.Escape && Discard.IsEnabled) Cancel(sender,e);
         else if (e.Key==Key.Delete && DeleteButton.IsEnabled && !e.IsRepeat) DeleteCurve(sender,e);
+        else if (e.Key==Key.Enter && Canvas.References!=null && TwoPoints.IsEnabled) ReferenceCommand(sender,e);
         else if (e.Key==Key.Enter && Finish.IsEnabled) Complete(sender,e);
         else if (e.Key==Key.P && Draw.IsEnabled) StartDrawing();
         else return;

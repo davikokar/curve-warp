@@ -1,6 +1,6 @@
 <Window x:Class="CurveWarp.Desktop.Editor" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:CurveWarp.Desktop"
- Title="Curve Warp" Width="1160" Height="790" MinWidth="870" MinHeight="560"
+ Title="Curve Warp" Width="1160" Height="790" MinWidth="870" MinHeight="630"
  Background="#25272A" Foreground="#ECEEF1" FontFamily="Segoe UI" FontSize="13"
  PreviewKeyDown="KeyPressed" PreviewKeyUp="KeyReleased" Deactivated="DeactivateEditor">
  <Window.Resources>
@@ -44,16 +44,33 @@
    <TextBlock x:Name="Accuracy" DockPanel.Dock="Right" Foreground="Gold" Margin="8,0"/>
    <TextBlock x:Name="Status" TextWrapping="Wrap" Text="Open a local RGB8 photo to start. This preview editor never writes to the file."/>
   </DockPanel>
-  <StackPanel DockPanel.Dock="Left" Margin="6">
+  <DockPanel DockPanel.Dock="Left" Margin="6" LastChildFill="False">
+   <StackPanel DockPanel.Dock="Bottom">
+    <Button x:Name="ResetAll" Content="Reset all" Click="ResetSession" ToolTip="Clear all curves and corrections (undoable)"/>
+    <Button x:Name="ClosePhoto" Content="Cancel session" Click="CancelSession" ToolTip="Close the photo and discard the session"/>
+    <Button x:Name="ApplyPreview" Content="Apply preview…" Click="ExportPreview" ToolTipService.ShowOnDisabled="True" Background="#196A92"/>
+   </StackPanel>
+   <StackPanel DockPanel.Dock="Top">
    <Button x:Name="Draw" Content="Draw" ToolTip="Start a Bézier trace (P)" Click="Start"/>
    <Button x:Name="Finish" Content="Finish" ToolTip="Finish tracing (Enter)" Click="Complete"/>
    <Button x:Name="Discard" Content="Cancel" ToolTip="Discard trace or cancel current edit (Esc)" Click="Cancel"/>
    <Button x:Name="Undo" Content="Undo" ToolTip="Undo (Ctrl+Z)" Click="Revert"/>
    <Button x:Name="Redo" Content="Redo" ToolTip="Redo (Ctrl+Y)" Click="Repeat"/>
    <Button x:Name="Sources" Content="Sources" Click="ToggleSources" ToolTip="Show or hide dashed source curves"/>
-  </StackPanel>
-  <DockPanel DockPanel.Dock="Right" Width="198" Margin="10,4">
+    <Button x:Name="GridButton" Content="Grid" Click="ToggleGrid" ToolTip="Show or hide the deformation grid"/>
+   </StackPanel>
+  </DockPanel>
+  <DockPanel DockPanel.Dock="Right" Width="212" Margin="10,4">
    <StackPanel DockPanel.Dock="Bottom">
+    <TextBlock Text="Properties" Margin="4,10,4,4" FontWeight="SemiBold"/>
+    <TextBlock Text="Influence radius · original px" Margin="4,0,4,4" Foreground="#B8BEC6"/>
+    <DockPanel x:Name="InfluenceControls">
+     <Button DockPanel.Dock="Right" x:Name="FullRadius" Content="Full" Click="ClearRadius" ToolTip="Restore full-photo influence"/>
+     <Button DockPanel.Dock="Right" x:Name="SetRadius" Content="Set" Click="CommitRadius"/>
+     <TextBox x:Name="Radius" Margin="3" Padding="5,0" VerticalContentAlignment="Center" TextChanged="RadiusChanged"
+       ToolTip="Enter a positive number in original pixels. Enter to set, Esc to revert."
+       Background="#1E2022" Foreground="White" CaretBrush="White" BorderBrush="#62666C"/>
+    </DockPanel>
     <TextBlock Text="Straighten" Margin="4,14,0,5" FontWeight="SemiBold"/>
     <StackPanel x:Name="Directions">
      <Button Content="Best fit" Click="Straighten" Tag="BestFit"/>
@@ -62,8 +79,9 @@
       <Button Content="Vertical" Click="Straighten" Tag="Vertical"/>
      </UniformGrid>
     </StackPanel>
+    <Button x:Name="TwoPoints" Content="Two references…" Click="ReferenceCommand"/>
     <TextBlock Margin="4,10" Foreground="#B8BEC6" TextWrapping="Wrap"
-      Text="Right-click a line to add an anchor. Right-click a square to change its type or remove it.&#10;&#10;Wheel to zoom · Space-drag to pan"/>
+      Text="Right-click a line or anchor to edit.&#10;Wheel to zoom · Space-drag to pan"/>
    </StackPanel>
    <StackPanel DockPanel.Dock="Top">
     <Button x:Name="BindButton" Content="Bind curve" Background="#196A92" Click="Bind"/>

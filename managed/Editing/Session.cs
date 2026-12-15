@@ -20,7 +20,7 @@ public sealed class Photo(int width,int height,int rasterWidth,int rasterHeight,
         Renderer.RenderPreview(map,original,RasterWidth,RasterHeight,token:token);
 }
 
-public sealed record Feature(Trace Path,bool Protected);
+public sealed record Feature(Trace Path,bool Protected,Trace SourcePath,bool Visible=true);
 
 // Snapshots share read-only pixels and maps. Forked solves must run serially.
 public sealed class Session
@@ -31,7 +31,14 @@ public sealed class Session
     private readonly byte[]? pixels;
     public ReadOnlySpan<byte> Pixels => pixels==null ? Photo.Original : pixels;
     public Mapping Map => engine.Current;
-    public Point Source(int id,int part,double t) => engine.SourceAt(id,part,t);
+    public Point Source(int id,int part,double t)
+    {
+        var trace=Features[id].Path;
+        if (trace.Knots.IsEmpty) return engine.SourceAt(id,part,t);
+        var u=trace.Knot(part)+(trace.Knot(part+1)-trace.Knot(part))*t;
+        int i=Math.Min((int)u,(int)trace.Knots[^1]-1);
+        return engine.SourceAt(id,i,u-i);
+    }
     public int Preparations => engine.Preparations;
     public double ErrorBound => engine.ErrorBound;
     public bool Approximate => ErrorBound>.05;
@@ -89,8 +96,9 @@ public sealed class Session
     public Session Bind(Trace path,bool protect=false,CancellationToken token=default)
     {
         token.ThrowIfCancellationRequested();
-        var next=Features.Add(new(path,protect));
-        if (protect && Features.All(f=>f.Protected))
+        if (!path.Knots.IsEmpty) path=path with { Knots=[] };
+        var next=Features.Add(new(path,protect,SourceTrace(path,token)));
+        if (protect && engine.InitialOnly)
             return new(Photo,next,Create(Photo,next),pixels);
         var candidate=engine.Fork();
         var parts=path.Parts.ToArray();
@@ -101,13 +109,103 @@ public sealed class Session
 
     public Session Edit(int id,Trace path,CancellationToken token=default,bool allowApproximation=true)
     {
+        token.ThrowIfCancellationRequested();
+        var feature=Movable(id);
+        if (allowApproximation && feature.Path.Parts.AsSpan().SequenceEqual(path.Parts.AsSpan()) &&
+            feature.Path.Knots.AsSpan().SequenceEqual(path.Knots.AsSpan()))
+            return EditHistory.Same(feature.Path,path) ? this :
+                new(Photo,Features.SetItem(id,feature with { Path=path }),engine,pixels);
+        if (path.Parts.Length<feature.Path.Parts.Length &&
+            (path.Knot(0)!=0 || path.Knot(path.Parts.Length)!=feature.Path.Knot(feature.Path.Parts.Length)))
+            throw new ArgumentException("Unbind before trimming an endpoint.");
         var candidate=engine.Fork();
         var target=path.Parts.ToArray();
-        var map=allowApproximation
-            ? candidate.SetPreviewTarget(id,target,PreviewLimit,token)
-            : candidate.SetTarget(id,target,token);
-        var output=map.Identity ? null : Photo.Render(map,token);
+        candidate.SetPreviewTarget(id,target,allowApproximation?PreviewLimit:.05,token,
+            path.Knots.IsEmpty ? null : path.Knots.ToArray());
+        return Publish(candidate,Features.SetItem(id,feature with { Path=path }),token);
+    }
+
+    private Feature Movable(int id)
+    {
+        var f=Features[id];
+        if (!f.Visible || f.Protected) throw new ArgumentException("Select a visible, editable curve.");
+        return f;
+    }
+
+    private Session Publish(BezierSession candidate,ImmutableArray<Feature> features,CancellationToken token)
+    {
+        var map=candidate.Current;
+        var output=map.Identity ? null : map==Map ? pixels : Photo.Render(map,token);
         token.ThrowIfCancellationRequested();
-        return new(Photo,Features.SetItem(id,new(path,false)),candidate,output);
+        return new(Photo,features,candidate,output);
+    }
+
+    public Session ToggleVisibility(int id) => new(Photo,Features.SetItem(id,
+        Features[id] with { Visible=!Features[id].Visible }),engine,pixels);
+
+    public Session Insert(int id,int part,double t)
+    {
+        var f=Movable(id);
+        // Pure reparameterization. Keep the exact current map and rows.
+        return new(Photo,Features.SetItem(id,f with { Path=f.Path.Insert(part,t) }),engine,pixels);
+    }
+
+    public Session Reset(int id,CancellationToken token=default)
+    {
+        token.ThrowIfCancellationRequested();
+        var f=Movable(id);
+        if (f.Path==f.SourcePath) return this;
+        var next=engine.Fork();
+        next.ResetTarget(id,PreviewLimit,token);
+        return Publish(next,Features.SetItem(id,f with { Path=f.SourcePath }),token);
+    }
+
+    public Session Delete(int id,CancellationToken token=default)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!Features[id].Visible) throw new ArgumentException("Show this curve first.");
+        var remaining=Features.RemoveAt(id);
+        if (remaining.IsEmpty) return new(Photo);
+        if (engine.InitialOnly) return new(Photo,remaining,Create(Photo,remaining),null);
+        return Publish(engine.Without(id,PreviewLimit,token),remaining,token);
+    }
+
+    public Session Protect(int id,CancellationToken token=default)
+    {
+        var f=Movable(id);
+        var path=f.Path with { Knots=[] };
+        var next=engine.AsProtection(id,path.Parts.ToArray(),token);
+        return Publish(next,Features.SetItem(id,new(path,true,SourceTrace(path,token))),token);
+    }
+
+    // Editable display of a preview binding's inverse. The engine keeps
+    // the exact inverse for source queries, hard rows and zero-motion reset.
+    private Trace SourceTrace(Trace path,CancellationToken token)
+    {
+        if (Map.Identity) return path;
+        var parts=ImmutableArray.CreateBuilder<Cubic>();
+        var knots=ImmutableArray.CreateBuilder<double>();
+        knots.Add(0);
+        void Fit(int i,double a,double b,int depth)
+        {
+            token.ThrowIfCancellationRequested();
+            Point At(double t)=>Map.Inverse(path.Parts[i].At(a+(b-a)*t));
+            var p=At(0);
+            var q=At(1);
+            var x=At(1.0/3)*27-p*8-q;
+            var y=At(2.0/3)*27-p-q*8;
+            var c=new Cubic(p,(x*2-y)*(1.0/18),(y*2-x)*(1.0/18),q);
+            if (depth<12 && Enumerable.Range(1,15).Any(j=>(At(j/16.0)-c.At(j/16.0)).Length>.01))
+            {
+                Fit(i,a,(a+b)/2,depth+1);
+                Fit(i,(a+b)/2,b,depth+1);
+                return;
+            }
+            parts.Add(c);
+            knots.Add(i+b);
+        }
+        for (int i=0;i<path.Parts.Length;i++) Fit(i,0,1,0);
+        var modes=knots.Select(u=>u==Math.Floor(u)?path.Mode((int)u):Tangent.Auto).ToImmutableArray();
+        return new(parts.ToImmutable()){Knots=knots.ToImmutable(),Modes=modes};
     }
 }

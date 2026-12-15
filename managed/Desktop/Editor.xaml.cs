@@ -28,7 +28,7 @@ public partial class Editor : Window
     private bool drawing,fit=true,busy,loading;
     private Session? State => Canvas.State;
     private Trace? Active => Canvas.Draft ?? (Canvas.Selected>=0 ? State!.Features[Canvas.Selected].Path : null);
-    private bool Editable => Canvas.Selected<0 || !State!.Features[Canvas.Selected].Protected;
+    private bool Editable => Canvas.Selected<0 || State!.Features[Canvas.Selected] is { Visible:true,Protected:false };
     private P Center => new(Canvas.ActualWidth/2,Canvas.ActualHeight/2);
 
     public Editor()
@@ -50,8 +50,17 @@ public partial class Editor : Window
         Undo.IsEnabled=navigate && (Navigation.CanUndo || busy && !restoring);
         Redo.IsEnabled=navigate && Navigation.CanRedo;
         BindButton.IsEnabled=ready && !drawing && Canvas.Selected<0 && Canvas.Draft!=null;
-        Guard.IsEnabled=BindButton.IsEnabled;
         Directions.IsEnabled=ready && Canvas.Selected>=0 && Editable && Canvas.Draft==null;
+        bool selected=ready && Canvas.Selected>=0 && Canvas.Draft==null;
+        bool visible=Canvas.Selected>=0 && State!.Features[Canvas.Selected].Visible;
+        VisibilityButton.IsEnabled=selected;
+        VisibilityButton.Content=Canvas.Selected>=0 && !visible?"Show":"Hide";
+        DeleteButton.IsEnabled=UnbindButton.IsEnabled=selected && visible;
+        ResetButton.IsEnabled=Directions.IsEnabled;
+        Guard.IsEnabled=BindButton.IsEnabled || Directions.IsEnabled;
+        Guard.Content=Directions.IsEnabled?"Convert to protection":"Protect feature";
+        Sources.IsEnabled=State!=null && !Canvas.Compare;
+        Sources.Background=Canvas.ShowSources?Brushes.SteelBlue:Brushes.DimGray;
         Accuracy.Text=!Canvas.Compare && State is { Approximate:true } current
             ? $"Approximate · ≤ {Math.Ceiling(current.ErrorBound*100)/100:F2} original px":"";
         List.IsEnabled=ready && !drawing && Canvas.Draft==null;
@@ -107,7 +116,7 @@ public partial class Editor : Window
         Canvas.Selected=-1;
         Canvas.First=null;
         Canvas.Draft=null;
-        Canvas.Hidden=Canvas.Invalid=false;
+        Canvas.ShowSources=Canvas.Hidden=Canvas.Invalid=false;
         List.Items.Clear();
         Canvas.State=session;
         Canvas.Original=Canvas.Preview=original;
@@ -207,7 +216,8 @@ public partial class Editor : Window
     private void SelectFeature(object sender,System.Windows.Controls.SelectionChangedEventArgs e)
     {
         Canvas.Selected=List.SelectedIndex;
-        Refresh(Canvas.Selected<0?"":Editable?"Drag the line to move the curve, or drag a square or circle to reshape it.":"Protected where you traced it.");
+        Refresh(Canvas.Selected<0?"":!State!.Features[Canvas.Selected].Visible?"Hidden. Its constraint remains active.":
+            Editable?"Drag the line to move the curve, or drag a square or circle to reshape it.":"Protected where you traced it.");
     }
 
     private void Cancel(object sender,RoutedEventArgs e)
@@ -279,12 +289,7 @@ public partial class Editor : Window
             drawing=destination.Drawing;
             Canvas.Draft=destination.Draft;
             Canvas.First=destination.First;
-            List.SelectedIndex=-1;
-            List.Items.Clear();
-            ShowFrame(frame);
-            foreach (var feature in frame.State.Features)
-                List.Items.Add($"{List.Items.Count+1}    "+(feature.Protected?"Protected":"Bound"));
-            List.SelectedIndex=destination.Selected;
+            DisplayFeatures(frame,destination.Selected);
             Refresh(redo?"Change redone.":"Change undone.");
         }
         var saved=destination.Session;
@@ -309,7 +314,11 @@ public partial class Editor : Window
     }
 
     private void Bind(object sender,RoutedEventArgs e) => CaptureTrace(false);
-    private void Protect(object sender,RoutedEventArgs e) => CaptureTrace(true);
+    private void Protect(object sender,RoutedEventArgs e)
+    {
+        if (Canvas.Selected<0) CaptureTrace(true);
+        else Manage((s,i,t)=>s.Protect(i,t),"Protected at the current position.");
+    }
 
     private void CaptureTrace(bool protect)
     {
@@ -429,7 +438,13 @@ public partial class Editor : Window
             Refresh();
             return;
         }
-        if (busy || Canvas.Hidden || e.ChangedButton!=MouseButton.Left) return;
+        if (busy || Canvas.Hidden) return;
+        if (e.ChangedButton==MouseButton.Right && !drawing && !Canvas.Invalid)
+        {
+            AnchorMenu(q);
+            return;
+        }
+        if (e.ChangedButton!=MouseButton.Left) return;
         if (drawing)
         {
             AddAnchor(p);
@@ -492,9 +507,8 @@ public partial class Editor : Window
         Trace trace;
         if (drag.Id is not Control id || modifiers.HasFlag(ModifierKeys.Control))
             trace=drag.Start.Transform(p=>p+delta);
-        else if (Canvas.Selected>=0 && (modifiers & (ModifierKeys.Shift|ModifierKeys.Alt))==0)
-            trace=drag.Start.MoveLinked(id,delta);
-        else trace=drag.Start.Move(id,delta,modifiers.HasFlag(ModifierKeys.Shift));
+        else trace=drag.Start.DragControl(id,delta,Canvas.Selected>=0,
+            modifiers.HasFlag(ModifierKeys.Alt),modifiers.HasFlag(ModifierKeys.Shift));
         Canvas.Invalid=false;
         if (Canvas.Selected>=0) Request(trace);
         else { Canvas.Draft=trace; Refresh(); }
@@ -539,6 +553,7 @@ public partial class Editor : Window
         else if (e.Key==Key.O && drag==null && State!=null) { Canvas.Compare=true; Refresh(); }
         else if (e.Key==Key.F && drag==null) Fit(sender,e);
         else if (e.Key==Key.Escape && Discard.IsEnabled) Cancel(sender,e);
+        else if (e.Key==Key.Delete && DeleteButton.IsEnabled && !e.IsRepeat) DeleteCurve(sender,e);
         else if (e.Key==Key.Enter && Finish.IsEnabled) Complete(sender,e);
         else if (e.Key==Key.P && Draw.IsEnabled) StartDrawing();
         else return;

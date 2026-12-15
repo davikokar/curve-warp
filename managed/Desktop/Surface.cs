@@ -12,7 +12,7 @@ public sealed class Surface : FrameworkElement
     internal Session? State;
     internal BitmapSource? Original,Preview;
     internal int Selected=-1;
-    internal bool Compare,Hidden,Invalid;
+    internal bool Compare,Hidden,Invalid,ShowSources;
     internal Trace? Draft;
     internal P? First;
     internal Point Screen(P p)
@@ -78,6 +78,17 @@ public sealed class Surface : FrameworkElement
         for (int i=0;i<State.Features.Length;i++)
         {
             var feature=State.Features[i];
+            if (!feature.Visible) continue;
+            if (ShowSources)
+            {
+                var pen=new Pen(Brushes.White,1.5){DashStyle=DashStyles.Dash};
+                foreach (var c in feature.SourcePath.Parts)
+                {
+                    var shape=Segment(c);
+                    dc.DrawGeometry(null,new Pen(Brushes.Black,3){DashStyle=new DashStyle([1,.5],0)},shape);
+                    dc.DrawGeometry(null,pen,shape);
+                }
+            }
             if (i==Selected && Draft!=null) continue;
             Path(feature.Path,feature.Protected?Brushes.SpringGreen:i==Selected?Brushes.Gold:Brushes.DeepSkyBlue,
                 i==Selected && !feature.Protected);

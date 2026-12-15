@@ -4,8 +4,124 @@ using CurveWarp.Geometry;
 namespace CurveWarp.Editing;
 
 public readonly record struct Control(int Segment,int Slot);
+public enum Tangent { Auto, Corner, Smooth, Symmetric }
 public sealed record Trace(ImmutableArray<Cubic> Parts)
 {
+    // Unit intervals index the cubics at binding. Edited knots may span
+    // several original intervals, or partition one at arbitrary parameters.
+    public ImmutableArray<double> Knots { get; init; }=[];
+    public ImmutableArray<Tangent> Modes { get; init; }=[];
+    public double Knot(int i) => Knots.IsEmpty ? i : Knots[i];
+    public Tangent Mode(int i) => Modes.IsEmpty ? Tangent.Auto : Modes[i];
+    public (int Part,double T) Nearest(Point point)
+    {
+        double best=double.PositiveInfinity,t=0;
+        int part=0;
+        for (int i=0;i<Parts.Length;i++)
+        {
+            double Distance(double u)=>(Parts[i].At(u)-point).Length;
+            double previous=Distance(0),current=Distance(1.0/64);
+            for (int j=1;j<=64;j++)
+            {
+                double next=j==64 ? double.PositiveInfinity : Distance((j+1)/64.0);
+                if (current<=next && (current<=previous || j==1))
+                {
+                    double a=(j-1)/64.0,b=Math.Min(1,(j+1)/64.0);
+                    for (int k=0;k<40;k++)
+                    {
+                        double step=(b-a)/3;
+                        if (Distance(a+step)<Distance(b-step)) b-=step;
+                        else a+=step;
+                    }
+                    double u=(a+b)/2,d=Distance(u);
+                    if (d<best) (best,part,t)=(d,i,u);
+                }
+                previous=current;
+                current=next;
+            }
+        }
+        return (part,t);
+    }
+    private ImmutableArray<Tangent> Types => Modes.IsEmpty
+        ? [..Enumerable.Repeat(Tangent.Auto,Parts.Length+1)] : Modes;
+
+    public Trace Insert(int part,double t)
+    {
+        var (a,b)=Parts[part].Split(t);
+        double u=Knot(part)+(Knot(part+1)-Knot(part))*t;
+        if (Math.Min(u-Knot(part),Knot(part+1)-u)<1e-8)
+            throw new ArgumentException("Choose a point farther from the anchor.");
+        var knots=Enumerable.Range(0,Parts.Length+1).Select(Knot).ToImmutableArray();
+        return this with { Parts=Parts.SetItem(part,a).Insert(part+1,b),
+            Knots=knots.Insert(part+1,u),Modes=Types.Insert(part+1,Tangent.Smooth) };
+    }
+
+    public Trace Remove(int join)
+    {
+        if (Parts.Length<2) throw new ArgumentException("Keep at least two anchors.");
+        if (join==0 || join==Parts.Length)
+            return this with { Parts=Parts.RemoveAt(join==0 ? 0 : join-1),Modes=Types.RemoveAt(join),Knots=[] };
+        var a=Parts[join-1];
+        var b=Parts[join];
+        var knots=Enumerable.Range(0,Parts.Length+1).Select(Knot).ToImmutableArray();
+        double split=(knots[join]-knots[join-1])/(knots[join+1]-knots[join-1]);
+        // Least squares at equal parameter intervals, endpoints fixed.
+        double xx=0,xy=0,yy=0;
+        Point x=default,y=default;
+        for (int k=1;k<64;k++)
+        {
+            double t=k/64.0,s=1-t,u=3*s*s*t,v=3*s*t*t;
+            var p=(t<=split?a.At(t/split):b.At((t-split)/(1-split)))-a.A*(s*s*s)-b.D*(t*t*t);
+            xx+=u*u; xy+=u*v; yy+=v*v; x+=p*u; y+=p*v;
+        }
+        double scale=1/(xx*yy-xy*xy);
+        var merged=new Cubic(a.A,(x*yy-y*xy)*scale,(y*xx-x*xy)*scale,b.D);
+        return this with { Parts=Parts.RemoveAt(join).SetItem(join-1,merged),
+            Modes=Types.RemoveAt(join),Knots=knots.RemoveAt(join) };
+    }
+
+    public Trace ConvertJoin(int join,Tangent mode)
+    {
+        if (join<=0 || join>=Parts.Length) throw new ArgumentException("Choose an interior anchor.");
+        var next=this with { Modes=Types.SetItem(join,mode) };
+        if (mode is Tangent.Auto or Tangent.Corner) return next;
+        var right=Parts[join];
+        var left=Parts[join-1];
+        var arm=right.B-right.A;
+        var opposite=left.C-left.D;
+        if (arm.Length<1e-8) arm=default(Point)-opposite;
+        if (arm.Length<1e-8) throw new ArgumentException("Extend a handle before aligning this anchor.");
+        double length=mode==Tangent.Symmetric ? arm.Length : opposite.Length;
+        return next with { Parts=Parts.SetItem(join-1,left with { C=left.D-arm*(length/arm.Length) })
+            .SetItem(join,right with { B=right.A+arm }) };
+    }
+
+    public Trace DragControl(Control id,Point delta,bool bound,bool independent,bool mirror)
+    {
+        int join=id.Slot==1 ? id.Segment : id.Segment+1;
+        if (id.Slot is not (1 or 2) || join==0 || join==Parts.Length) return Move(id,delta);
+        if (mirror) return Move(id,delta,true);
+        if (independent) return Move(id,delta);
+        return Mode(join) switch
+        {
+            Tangent.Symmetric=>Move(id,delta,true),
+            Tangent.Smooth=>Move(id,delta).AlignOpposite(id),
+            Tangent.Auto when bound=>MoveLinked(id,delta),
+            _=>Move(id,delta)
+        };
+    }
+
+    private Trace AlignOpposite(Control id)
+    {
+        int i=id.Segment;
+        var c=Parts[i];
+        bool right=id.Slot==1;
+        var arm=right ? c.B-c.A : c.C-c.D;
+        var other=right ? Parts[i-1].C-c.A : Parts[i+1].B-c.D;
+        if (arm.Length<1e-8) return this;
+        return Move(right?new(i-1,2):new(i+1,1),arm*(-other.Length/arm.Length)-other);
+    }
+
     public IEnumerable<(Control Id,Point Position)> Controls()
     {
         for (int i=0; i<Parts.Length; i++)
@@ -64,11 +180,11 @@ public sealed record Trace(ImmutableArray<Cubic> Parts)
                 break;
             default: throw new ArgumentOutOfRangeException(nameof(id));
         }
-        return new(parts.ToImmutable());
+        return this with { Parts=parts.ToImmutable() };
     }
 
     public Trace Transform(Func<Point,Point> f) =>
-        new([..Parts.Select(c=>new Cubic(f(c.A),f(c.B),f(c.C),f(c.D)))]);
+        this with { Parts=[..Parts.Select(c=>new Cubic(f(c.A),f(c.B),f(c.C),f(c.D)))] };
 
     // Integrate line-segment moments on an adaptive arc-length approximation.
     public Trace Straighten(Direction direction)

@@ -50,6 +50,7 @@
    <Button x:Name="Discard" Content="Cancel" ToolTip="Discard trace or cancel current edit (Esc)" Click="Cancel"/>
    <Button x:Name="Undo" Content="Undo" ToolTip="Undo (Ctrl+Z)" Click="Revert"/>
    <Button x:Name="Redo" Content="Redo" ToolTip="Redo (Ctrl+Y)" Click="Repeat"/>
+   <Button x:Name="Sources" Content="Sources" Click="ToggleSources" ToolTip="Show or hide dashed source curves"/>
   </StackPanel>
   <DockPanel DockPanel.Dock="Right" Width="198" Margin="10,4">
    <StackPanel DockPanel.Dock="Bottom">
@@ -61,13 +62,19 @@
       <Button Content="Vertical" Click="Straighten" Tag="Vertical"/>
      </UniformGrid>
     </StackPanel>
-    <TextBlock Margin="4,15,4,10" Foreground="#B8BEC6" TextWrapping="Wrap"
-      Text="Wheel to zoom · Space-drag to pan&#10;Drag squares to move anchors. Drag circles to shape the curve.&#10;&#10;Protect a feature where it is now. Drag a bound line to move it. Alt moves one handle. Shift mirrors."/>
+    <TextBlock Margin="4,10" Foreground="#B8BEC6" TextWrapping="Wrap"
+      Text="Right-click a line to add an anchor. Right-click a square to change its type or remove it.&#10;&#10;Wheel to zoom · Space-drag to pan"/>
    </StackPanel>
    <StackPanel DockPanel.Dock="Top">
     <Button x:Name="BindButton" Content="Bind curve" Background="#196A92" Click="Bind"/>
     <Button x:Name="Guard" Content="Protect feature" Click="Protect" ToolTip="Keep the traced feature at its current position during later corrections."/>
     <TextBlock Text="Curves" Margin="4,16,0,7" FontWeight="SemiBold"/>
+    <UniformGrid Columns="2">
+     <Button x:Name="VisibilityButton" Content="Hide" Click="ShowOrHide" ToolTip="Hidden curves still affect the photo"/>
+     <Button x:Name="ResetButton" Content="Reset" Click="ResetCurve" ToolTip="Keep this curve bound at its source"/>
+     <Button x:Name="UnbindButton" Content="Unbind" Click="UnbindCurve" ToolTip="Remove the constraint and edit its trace"/>
+     <Button x:Name="DeleteButton" Content="Delete" Click="DeleteCurve" ToolTip="Remove the selected curve and its contribution (Delete)"/>
+    </UniformGrid>
    </StackPanel>
    <ListBox x:Name="List" Background="#1E2022" Foreground="White" BorderThickness="0" SelectionChanged="SelectFeature" Margin="3"/>
   </DockPanel>

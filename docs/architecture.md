@@ -61,6 +61,12 @@ The standalone editor fixes the mesh perimeter to the original photo bounds thro
 
 The dispatcher owns the published and requested history positions. A move requests the destination checkpoint. Reuse an available frame or render its exact map from the original preview on the serial worker. Confirm the position only with successful publication of the matching revision. A newer request supersedes older work. Escape or a failed restore returns the cursor to the displayed position. Opening a photo invalidates pending work and clears both histories. History is local to one editor session. It does not define the persistence format or the host's Undo behavior.
 
+### Existing curves · v0.5-M2
+
+[Curve commands](../managed/Desktop/CurveCommands.cs) send immutable changes to the same revision queue as target drags. Select by the current feature index. Removing a binding removes the matching feature and engine entry together. Unbind also returns the target to the single-trace editor. Visibility is independent of constraint participation. Source display is a view setting. A command publishes its accepted session, raster and selection together. Failed or superseded commands create no history entry.
+
+The editing session holds an editable target and a separate source display trace per feature. Source evaluation continues to use the immutable engine binding. [Anchor types and parameter knots](../managed/Editing/Trace.cs) travel with the edited trace through history. A future session format must save those knots and the captured correspondence needed for exact evaluation. Row numbers are local indices and must not become persistent IDs.
+
 ## 4. Native interaction protocol
 
 1. Inspect host mode, depth, selection, layer extent, origin, channels and large-coordinate support. Reject unsupported configurations before starting. Initially exercise an unselected opaque raster layer. Test masks and transparency separately.

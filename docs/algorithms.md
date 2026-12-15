@@ -23,6 +23,14 @@ The [current cubic trial](binding-history.md) fixes the mesh around protection a
 
 Magnetic and Fit to Edge should share the edge cost model. Compare local gradient strength, direction continuity and cursor distance inside the search radius. Keep pinned samples fixed. Show uncertainty when competing paths have similar costs. Simplify after tracing with a separately controlled geometric tolerance.
 
+### Existing bindings · v0.5-M2
+
+At bind, segment j occupies [j, j+1]. Insertion splits the editable cubic with de Casteljau and inserts its interpolated parameter knot. Reuse all original constraints, map and pixels. To remove an interior anchor, fit the two free control points of one cubic by least squares at 63 interior parameters spanning the joined intervals. Keep both outer endpoints fixed. Subsequent solves evaluate the target at each frozen sample parameter. Validate full cubics on the common partition of original and edited knots. A removed target join can therefore remain a source join.
+
+Reset requests the original source position at every sample. For captures on a deformed preview, bound the accepted displacement along the inverse trace using the bind map's inverse stretch bound. For display and subsequent handle editing only, fit inverse positions at thirds of each interval. Bisect while any of 15 interior probes differs by more than 0.01 original px, to depth 12. This display approximation has no continuous error guarantee. The solver uses exact captured correspondence. The editable reset trace can have additional handles.
+
+Deleting an early guard keeps the original triangulation and rebuilds the fixed vertex set from the perimeter and surviving guard chains, including shared vertices. Drop the removed guard's error allowance. Deleting a moving or later protected curve drops its equations. Solve the remaining absolute configuration before publishing it. Converting a target to protection captures the currently visible line through the accepted inverse and retains the current map at conversion.
+
 ## 3. Mesh and constraints
 
 Start with a regular grid and consistent diagonal convention. Include the true final row and column. Store vertex coordinates in full-resolution pixels at every preview level. Use local refinement near strong curvature, mask boundaries and unresolved constraint residuals.

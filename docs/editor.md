@@ -31,6 +31,39 @@ python benchmarks/editor_trial.py
 5. Larger bends are supported automatically. A gold **Approximate** label shows the continuous error bound in original pixels when a bend needs the wider preview tolerance.
 6. A rejected target appears red over the last accepted pixels. Adjust it or press Esc. Esc during a drag restores its starting frame. Use **Undo** (Ctrl+Z) and **Redo** (Ctrl+Y) to step through up to 50 completed operations. Undoing a binding returns to the editable trace. Opening another image or closing loses session state. No export or Photoshop operations.
 
+### Editing existing curves · v0.5-M2
+
+FR-CURVE-011–016, FR-BIND-003–005, FR-PROT-002, FR-UI-019, FR-VIS-001, FR-HIST-001–003, AC-010/012/018/023.
+
+Select a bound or protected row under **Curves**. The commands above the list apply to that row. The editor numbers rows by their current position. Undo and Redo restore the operation's selection.
+
+| Command | Result |
+|---|---|
+| Hide / Show | Hide only this curve and its controls. Its constraint still applies. Show it to edit it again. |
+| Sources | Toggle dashed original positions for visible curves. This display setting stays independent of history and Ctrl+H. |
+| Reset | Return a moving target to its original source and retain a stationary constraint. On a corrected preview the original position can differ from where you drew the curve. |
+| Unbind | Remove the constraint, recompute the others and keep the visible target as a cyan editable trace. Refine and bind again, protect it or press Esc to discard the trace. |
+| Delete | Remove the curve and its contribution. The Delete key also works. Deleting the last curve restores the original. |
+| Convert to protection | Keep the selected line in its current preview position. The photo stays unchanged. Further edits to other curves respect this new protection. Unbind a protected curve to edit it again. |
+
+Right-click the selected line away from its anchors and choose **Insert anchor**. This also works on a finished unbound trace. Right-click an interior square to change its tangent type or remove it. Removal fits a replacement cubic and can change the shape. Unbind before trimming an endpoint. Keep at least two anchors. To change the anchor layout of a protected feature, unbind it first.
+
+- **Auto** preserves the original editor behavior. Bound handle drags move the opposite arm proportionally. Unbound handles move independently.
+- **Corner** moves each arm independently. **Smooth** aligns the arms while preserving the opposite arm's length. **Symmetric** mirrors both direction and length. Converting uses the outgoing arm as the reference. Alt and Shift still override the drag for independent and mirrored motion respectively.
+- A changed command takes one history step. If the new configuration cannot be solved, the previous curves and photo stay available. Releasing a guard can change surrounding pixels even if all remaining targets stay on their lines.
+
+#### M2 verification
+
+Use the normal Release build for `python benchmarks/editor_trial.py`. To keep a separate test copy, append `-p:BaseOutputPath=bin/Curves/` to the solution build and launch `managed/Desktop/bin/Curves/Release/net9.0-windows/CurveWarp.Desktop.exe`.
+
+On Windows x64 with SDK 9.0.321, the editor harness passed the [management and history checks](../managed/EditorTests/Program.cs). They cover insertion at parameter .37, source correspondence across merged and split cubics, two moving targets, reset of an inverse capture, hidden controls, early and late protection, deleting consecutive guards, cancellation, Undo and Redo. The 641 × 479 geometry fixture used a 321 × 240 raster and 1,001 independent probes. Offscreen WPF tests exercise the buttons and anchor commands directly. Physical pointer placement and context-menu interaction still need hands-on testing.
+
+The expanded test process peaked at 596.3 MiB. The 512² photographic trial measured 14.89 ms median and 15.88 ms p95 for cached edits with bitmap creation. SSIM improved from .61740 to .97839 and PSNR from 16.88 to 33.58 dB. The 54-bend geometry trial retained 25 strict, 27 approximate and two rejected folds in 9.29 s with a 343.6 MiB peak. These measurements exclude monitor presentation and do not measure sustained use with many curves.
+
+The photo, Bézier binding, binding history and continuous constraint Python regressions passed. Both Release builds completed with zero warnings and errors. SHA-256 checks matched all ten files in the separate desktop output to the tested standard build.
+
+See [existing bindings](algorithms.md#existing-bindings--v05-m2) for the inverse display approximation and anchor fitting limits. A reset on a previously corrected photo may show more handles than the initial trace. The dashed display is an approximation of the source on that photo. Reset uses the captured inverse directly.
+
 ### Editing history · v0.5-M1 · 15 December 2026
 
 FR-HIST-001/002/003/006, FR-DEF-028, NFR-PERF-012, NFR-MEM-001, AC-012/016/018/023.
@@ -54,7 +87,7 @@ Release builds on the existing Windows x64 SDK 9.0.321 setup passed with zero wa
 ## Implementation and limits
 
 - [Editing](../managed/Editing) depends on Engine alone. The [desktop](../managed/Desktop) owns file decoding, input, command routing, display and hit testing. WPF draws a single surface with high-quality bitmap scaling and constant-size controls in device-independent units. Double-precision positions remain in original pixel coordinates. Zoom, selection, comparison and tracing never call the solver (FR-UI-001–003/032/033/035–037/042, FR-VIS-002/009/011).
-- FR-CURVE-001–003/013/014/019/021, FR-STR-001/004/005, FR-TRANS-001/007. Initial straight cubics have handles at thirds. Joined endpoints move together. Straightening projects all controls onto the centroid line. Estimate arc-length moments by subdivision until control polygon excess is at most 1e-6 px per piece or depth 18. Use the major covariance axis for Best fit. Check the quadratic projected derivative and reject reversal or collapse. Fixed borders can preclude the requested line. Two-reference fit, anchor insertion/removal and persistent tangent types remain open.
+- FR-CURVE-001–003/013/014/019/021, FR-STR-001/004/005, FR-TRANS-001/007. Initial straight cubics have handles at thirds. Joined endpoints move together. Straightening projects all controls onto the centroid line. Estimate arc-length moments by subdivision until control polygon excess is at most 1e-6 px per piece or depth 18. Use the major covariance axis for Best fit. Check the quadratic projected derivative and reject reversal or collapse. Fixed borders can preclude the requested line. Two-reference fit remains open.
 - FR-BIND-001/002/010, FR-PROT-001/003, FR-DEF-019–024/026/028/030/037/038. Conforming meshes now permit clipped last cells. For long side L in original pixels, use the smallest odd pitch at least L / clamp(4√L, 100, 240). This bounds grid size and avoids implicit spacing halving. Require at least two cells per dimension. Initial protection defines the domain before moving binding. Later protection captures the accepted preview without changing the domain. Moving edits share a fixed original-coordinate system and cached reduced Cholesky factor. The editor first checks moving curves to 0.05 original px. If needed, the preview allows up to half a preview pixel between samples. Curved protection always retains its 0.002 original px budget. Straight guard chords are stationary to numerical tolerance. Sharp, clustered, near-border or large-scale edits may be rejected. Hard samples and protection retain their original tolerances.
 - NFR-PERF-012, NFR-QUAL-001/003/014/019. Keep the encoded file snapshot and one immutable RGB8 preview, longest side up to 1024. The WPF decoder ignores profiles. EXIF orientation is unhandled. Reject unsupported pixel formats and multiple frames. Render by scaling both triangles into raster coordinates, then bilinearly sampling encoded RGB once from that preview. Never sample a previous correction. No RGB16, transparency, color-managed display, full-resolution detail tiles or final renderer.
 - The UI captures a provisional path. One worker runs at a time per editor. Session forks copy mutable binding records, share frozen correspondences and reuse factors serially. During a solve the newest pointer path replaces the waiting draft. During the same drag, display completed validated frames while keeping the newest pointer overlay, then solve the newest waiting path. The photo can briefly trail the overlay. Release issues a new revision immediately. Supersession cancels pending work and checks the revision again on the dispatcher before publishing pixels and geometry. Individual factorizations, decode and bitmap creation remain noninterruptible. Dragging the selected stroke within 6 device-independent units translates it from its starting geometry. Controls take priority within 9 units. Unbound translation changes only the trace (FR-CURVE-019, FR-TRANS-001). Memory budgets and sustained latency need further work.

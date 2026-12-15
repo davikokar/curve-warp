@@ -237,6 +237,98 @@ static class Program
         Check(strict+approximate==52 && folds==2 && strong>0,"large bend sweep");
     }
 
+    static void CurveManagement()
+    {
+        var data=new byte[321*240*3];
+        new Random(8).NextBytes(data);
+        var start=new Session(new Photo(641,479,321,240,data));
+        var line=new Trace([Cubic.Line(new(65,125),new(565,125))]);
+        var lifted=line.Transform(p=>p+new Point(0,6));
+        var bound=start.Bind(line).Edit(0,lifted);
+        var hidden=bound.ToggleVisibility(0);
+        Check(hidden.Map==bound.Map && hidden.Pixels.SequenceEqual(bound.Pixels),"hide preserves pixels");
+        Reject(()=>hidden.Edit(0,line),"hidden curve");
+        var reset=bound.Reset(0);
+        Check(reset.Map.Identity && reset.Pixels.SequenceEqual(data) && reset.Features.Length==1,"reset bound");
+        Check(reset.Reset(0)==reset,"repeat reset is a no-op");
+        Check(reset.Edit(0,lifted).Pixels.SequenceEqual(bound.Pixels),"edit after reset");
+        const double cut=.37;
+        var split=bound.Insert(0,0,cut);
+        var divided=split.Features[0].Path;
+        Check(split.Map==bound.Map && split.Pixels.SequenceEqual(bound.Pixels),"insert without solve");
+        Check(split.Edit(0,divided.ConvertJoin(1,Tangent.Corner)).Map==split.Map,"mode only retains map");
+        var nearest=lifted.Nearest(lifted.Parts[0].At(cut));
+        Check(nearest.Part==0 && Math.Abs(nearest.T-cut)<1e-7,"insert near pointer");
+        var merged=divided.Remove(1);
+        var shifted=split.Edit(0,divided.Transform(p=>p+new Point(0,1)));
+        var joined=split.Edit(0,merged);
+        for (int j=0;j<=1000;j++)
+        {
+            double t=j/1000.0;
+            int part=t<=cut?0:1;
+            double u=part==0?t/cut:(t-cut)/(1-cut);
+            var source=split.Source(0,part,u);
+            Check((source-line.Parts[0].At(t)).Length<1e-9,"insert correspondence");
+            Check((shifted.Map.Forward(source)-source-new Point(0,7)).Length<.05,"edit split curve");
+            Check((joined.Map.Forward(source)-lifted.Parts[0].At(t)).Length<.05,"merge split curve");
+        }
+        var pairs=new Trace([Cubic.Line(new(65,125),new(315,125)),Cubic.Line(new(315,125),new(565,125))]);
+        var reduced=start.Bind(pairs).Edit(0,pairs.Remove(1).Transform(p=>p+new Point(0,3)));
+        Check((reduced.Source(0,0,.75)-line.Parts[0].At(.75)).Length<1e-8,"preserve source across join");
+        Reject(()=>line.Remove(0),"last segment");
+        var corner=divided.ConvertJoin(1,Tangent.Corner).DragControl(new(1,1),new(0,5),true,false,false);
+        Check(corner.Parts[0]==divided.Parts[0],"corner arms independent");
+        var smooth=corner.ConvertJoin(1,Tangent.Smooth).DragControl(new(1,1),new(12,6),false,false,false);
+        var left=smooth.Parts[0].C-smooth.Parts[0].D;
+        var right=smooth.Parts[1].B-smooth.Parts[1].A;
+        Check((left+right*(left.Length/right.Length)).Length<1e-8 &&
+            Math.Abs(left.Length-(divided.Parts[0].C-divided.Parts[0].D).Length)<1e-8,"smooth arm length");
+        var symmetric=smooth.ConvertJoin(1,Tangent.Symmetric).DragControl(new(0,2),new(1,5),true,false,false);
+        Check((symmetric.Parts[0].C+symmetric.Parts[1].B-symmetric.Parts[0].D*2).Length<1e-8,"symmetric arms");
+
+        var lower=new Trace([Cubic.Line(new(90,330),new(530,330))]);
+        var twice=bound.Bind(lower);
+        var captured=twice.Source(1,0,.5);
+        Check((captured-lower.Parts[0].At(.5)).Length>.01,"nonidentity bind");
+        var stationary=twice.Reset(1);
+        var deleted=twice.Delete(0);
+        for (int j=0;j<=1000;j++)
+        {
+            double t=j/1000.0;
+            var source=twice.Source(1,0,t);
+            Check((stationary.Map.Forward(source)-source).Length<=.05,"reset to original inverse");
+            Check(deleted.Source(0,0,t)==source && (deleted.Map.Forward(source)-lower.Parts[0].At(t)).Length<=.05,
+                "delete preserves later binding");
+        }
+        var guard=bound.Protect(0);
+        Check(guard.Features[0].Protected && guard.Map==bound.Map && guard.Pixels.SequenceEqual(bound.Pixels),
+            "convert without jump");
+        var guarded=guard.Bind(lower).Edit(1,lower.Transform(p=>p+new Point(0,-3)));
+        Check((guarded.Map.Forward(guard.Source(0,0,.5))-lifted.Parts[0].At(.5)).Length<1e-7,
+            "converted protection held");
+        Check(guarded.Delete(1).Map.Identity==false,"late protection survives moving curve removal");
+        var early=start.Bind(lower,true).Bind(line).Edit(1,lifted);
+        var released=early.Delete(0);
+        Check((released.Map.Forward(lower.Parts[0].At(.5))-lower.Parts[0].At(.5)).Length>.01,
+            "early protection released");
+        Check(released.Delete(0).Pixels.SequenceEqual(data),"delete all restores original");
+        var curved=new Trace([new Cubic(new(75,250),new(230,256),new(380,256),new(510,250))]);
+        var multiple=start.Bind(curved,true).Bind(lower,true).Bind(line).Edit(2,lifted);
+        var oneGuard=multiple.Delete(0);
+        for (int j=0;j<=100;j++)
+        {
+            var p=lower.Parts[0].At(j/100.0);
+            Check((oneGuard.Map.Forward(p)-p).Length<1e-7,"surviving early guard");
+        }
+        Check(oneGuard.Delete(0).Features.Length==1,"delete consecutive early guards");
+        using var stop=new CancellationTokenSource();
+        stop.Cancel();
+        try { twice.Delete(0,stop.Token); throw new Exception("delete cancellation"); }
+        catch (OperationCanceledException) {}
+        Check(twice.Map==bound.Map && start.Photo.Original.SequenceEqual(data),"management source ownership");
+        Console.WriteLine("Curve management checks passed.");
+    }
+
     static void History()
     {
         var history=new EditHistory();
@@ -297,6 +389,7 @@ static class Program
         Controls();
         Queue();
         History();
+        CurveManagement();
         OddRaster();
         if (args.Length>0)
         {
@@ -652,6 +745,38 @@ static class Program
         Press(window.Undo);
         Check(window.Canvas.Selected==0 && window.Canvas.State!.Pixels.SequenceEqual(both.Pixels),
             "restore older selection");
+        Press(window.Sources);
+        Press(window.VisibilityButton);
+        Check(window.Canvas.ShowSources && !window.ResetButton.IsEnabled && !window.DeleteButton.IsEnabled &&
+            !window.Canvas.State!.Features[0].Visible && window.Canvas.State.Map==both.Map,"hidden controls");
+        Press(window.Undo);
+        window.InsertAnchor(0,.45);
+        Drain();
+        Check(window.Canvas.State!.Features[0].Path.Parts.Length==2 && window.Canvas.State.Map==both.Map,
+            "bound insertion");
+        window.ChangeTrace(p=>p.ConvertJoin(1,Tangent.Corner));
+        Drain();
+        Check(window.Canvas.State.Features[0].Path.Mode(1)==Tangent.Corner,"change type");
+        Press(window.Undo);
+        Press(window.Undo);
+        Press(window.Guard);
+        Check(window.Canvas.State!.Features[0].Protected && !window.Directions.IsEnabled,"convert guard");
+        Press(window.Undo);
+        Press(window.ResetButton);
+        Check(window.Canvas.State!.Features.Length==2 && window.Canvas.State.Map!=both.Map,"reset selection");
+        Press(window.Undo);
+        Press(window.DeleteButton);
+        Check(window.List.Items.Count==1 && window.Canvas.State!.Features[0]==both.Features[1],"delete earlier");
+        Press(window.Undo);
+        Press(window.UnbindButton);
+        Check(window.Canvas.Draft==both.Features[0].Path && window.BindButton.IsEnabled,"unbound draft");
+        Press(window.Undo);
+        Check(window.Canvas.State!.Map==both.Map && window.List.Items.Count==2,"undo unbind");
+        Press(window.Redo);
+        Press(window.Discard);
+        Check(window.List.Items.Count==1 && window.Canvas.Draft==null,"discard unbound trace");
+        Press(window.Undo);
+        Check(window.List.Items.Count==2,"undo after discarded trace");
         window.Close();
     }
 }

@@ -12,7 +12,6 @@ public sealed class BezierSession
     private readonly double tolerance, protectionTolerance;
     private List<Binding> curves = new();
     private readonly Point[][] guards;
-    private double guardError;
     private ConformingMesh? mesh;
     private BendingSystem? energy;
     private readonly bool correctedMetric;
@@ -30,7 +29,20 @@ public sealed class BezierSession
     public double ProtectionBound { get; private set; }
     public int KnotCount => guards.Sum(line => line.Length)+curves.Sum(c => c.Samples.Count);
 
-    private readonly record struct Request(Cubic[] Path, bool Offset);
+    private readonly record struct Request(Cubic[] Path, bool Offset,double[]? Knots=null,bool Rest=false)
+    {
+        public Point At(int part,double t)
+        {
+            if (Knots==null) return Path[part].At(t);
+            double u=part+t;
+            int i=Array.BinarySearch(Knots,u);
+            if (i>=0) return i==Path.Length ? Path[^1].D : Path[i].A;
+            i=~i-1;
+            return Path[i].At((u-Knots[i])/(Knots[i+1]-Knots[i]));
+        }
+    }
+    private PreparedPolylineWarp.Pin[] initialPins=[];
+    public bool InitialOnly => curves.All(c=>c.Guard>=0);
     private readonly record struct Sample(int Segment, double T, Point Source, Point Initial);
     private sealed class Binding(Cubic[] path, Mapping? frame, bool preview, bool protection)
     {
@@ -38,6 +50,8 @@ public sealed class BezierSession
         public readonly Mapping? Frame = frame;
         public readonly bool Preview = preview;
         public readonly bool Protection = protection;
+        public int Guard=-1;
+        public double ChordError;
         public readonly List<Sample> Samples = new();
         public Request Target = new(new Cubic[path.Length],true);
         public Request AtBind;
@@ -87,26 +101,27 @@ public sealed class BezierSession
         foreach (var path in protection ?? [])
         {
             Validate(path,true);
-            curves.Add(new(path.ToArray(),null,false,true));
+            var guard=new Binding(path.ToArray(),null,false,true){Guard=lines.Count};
+            curves.Add(guard);
             var knots = new List<Point>{path[0].A};
-            foreach (var part in path) FlattenGuard(part,knots,0);
+            foreach (var part in path) FlattenGuard(part,knots,guard,0);
             lines.Add(knots.ToArray());
         }
         guards = lines.ToArray();
     }
 
-    private void FlattenGuard(Cubic c,List<Point> knots,int depth)
+    private void FlattenGuard(Cubic c,List<Point> knots,Binding guard,int depth)
     {
         if (depth > 18 || knots.Count > 4096) throw new ArgumentException("Protection refinement limit.");
         if ((c.D-c.A).Length <= step*1.05 && c.ChordError <= protectionTolerance*.2)
         {
-            guardError = Math.Max(guardError,c.ChordError);
+            guard.ChordError = Math.Max(guard.ChordError,c.ChordError);
             knots.Add(c.D);
             return;
         }
         var (a,b) = c.Split();
-        FlattenGuard(a,knots,depth+1);
-        FlattenGuard(b,knots,depth+1);
+        FlattenGuard(a,knots,guard,depth+1);
+        FlattenGuard(b,knots,guard,depth+1);
     }
 
     private void Validate(Cubic[] path, bool inside)
@@ -181,12 +196,17 @@ public sealed class BezierSession
     {
         token.ThrowIfCancellationRequested();
         curves.Add(curve);
+        RememberConfiguration();
+        return curves.Count-1;
+    }
+
+    private void RememberConfiguration()
+    {
         foreach (var binding in curves) binding.AtBind = binding.Target;
         atBind = Current;
         bindError = ErrorBound;
         bindProtection = ProtectionBound;
         prepared = null;
-        return curves.Count-1;
     }
 
     // Space equations along the original domain, even for a compressed
@@ -251,7 +271,8 @@ public sealed class BezierSession
     public Point TargetAt(int id, int segment, double t)
     {
         var c = curves[id];
-        var q = c.Target.Path[segment].At(t);
+        if (c.Target.Rest) return SourceAt(id,segment,t);
+        var q = c.Target.At(segment,t);
         return c.Target.Offset ? c.Initial(c.Path[segment].At(t))+q : q;
     }
 
@@ -260,41 +281,93 @@ public sealed class BezierSession
 
     // Preview only. The limit applies between hard samples, in original pixels.
     // No changes to mesh, factor, requested positions or protection.
-    public Mapping SetPreviewTarget(int id,Cubic[] target,double limit,CancellationToken token = default)
+    public Mapping SetPreviewTarget(int id,Cubic[] target,double limit,CancellationToken token = default,
+        double[]? knots=null)
     {
         if (!double.IsFinite(limit) || limit<tolerance) throw new ArgumentOutOfRangeException(nameof(limit));
-        return Edit(id,target,false,limit,token);
+        return Edit(id,target,false,limit,token,knots);
     }
 
     public Mapping SetOffset(int id,Cubic[] offset,CancellationToken token = default) =>
         Edit(id,offset,true,tolerance,token);
 
     private static bool Same(Request a, Request b) =>
-        a.Offset == b.Offset && a.Path.AsSpan().SequenceEqual(b.Path);
+        a.Offset == b.Offset && a.Rest==b.Rest && a.Knots.AsSpan().SequenceEqual(b.Knots) &&
+        a.Path.AsSpan().SequenceEqual(b.Path);
 
     private void EnsureDomain(CancellationToken token)
     {
         if (mesh!=null) return;
         var domain=PreparedPolylineWarp.Prepare(width,height,step,[],guards,token,refinement,prior);
         mesh=domain.Mesh;
+        initialPins=domain.Pins;
         energy=domain.Energy;
         if (correctedMetric) metric=new(mesh,energy,step);
     }
 
-    private Mapping Edit(int id,Cubic[] path,bool offset,double limit,CancellationToken token)
+    private Mapping Edit(int id,Cubic[] path,bool offset,double limit,CancellationToken token,double[]? knots=null)
     {
         token.ThrowIfCancellationRequested();
         var edited = curves[id];
-        if (edited.Protection || path.Length != edited.Path.Length)
+        if (edited.Protection || (knots==null && path.Length != edited.Path.Length))
             throw new ArgumentException("Protected path or changed segment count.");
+        if (knots!=null && (knots.Length!=path.Length+1 || knots[0]!=0 || knots[^1]!=edited.Path.Length ||
+            knots.Zip(knots.Skip(1)).Any(k=>!(k.Second-k.First>1e-10))))
+            throw new ArgumentException("Invalid curve correspondence.");
         Validate(path,false);
-        var request = new Request(path.ToArray(),offset);
+        var request = new Request(path.ToArray(),offset,knots?.ToArray());
         if (Same(request,edited.Target) && ErrorBound<=limit) return Current;
+        return Solve(edited,request,limit,token);
+    }
+
+    public Mapping ResetTarget(int id,double limit,CancellationToken token)
+    {
+        var curve=curves[id];
+        if (curve.Protection) throw new ArgumentException("Protected curve.");
+        return Solve(curve,new(curve.Path,false,Rest:true),limit,token);
+    }
+
+    // Structural commands operate on private forks. Keep the mesh even
+    // when an early guard is released: later captures refer to its faces.
+    public BezierSession Without(int id,double limit,CancellationToken token)
+    {
+        var next=Fork(false);
+        int guard=curves[id].Guard;
+        next.curves.RemoveAt(id);
+        if (guard>=0)
+        {
+            next.EnsureDomain(token);
+            var active=next.curves.Select(c=>c.Guard).ToHashSet();
+            var pinned=Enumerable.Range(0,next.mesh!.Count).Select(next.mesh.Boundary).ToArray();
+            foreach (var pin in next.initialPins)
+                if (active.Contains(pin.Segment.Curve)) pinned[pin.Vertex]=true;
+            next.energy=new(next.mesh,pinned,step,token,prior);
+            if (correctedMetric) next.metric=new(next.mesh,next.energy,step);
+        }
+        next.Solve(null,default,limit,token);
+        next.RememberConfiguration();
+        return next;
+    }
+
+    public BezierSession AsProtection(int id,Cubic[] path,CancellationToken token)
+    {
+        var next=Fork(false);
+        if (curves[id].Protection) throw new ArgumentException("Already protected.");
+        next.ProtectPreview(path,token);
+        next.curves[id]=next.curves[^1];
+        next.curves.RemoveAt(next.curves.Count-1);
+        return next;
+    }
+
+    private Mapping Solve(Binding? edited,Request request,double limit,CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!double.IsFinite(limit) || limit<tolerance) throw new ArgumentOutOfRangeException(nameof(limit));
         Request Requested(Binding c) => c == edited ? request : c.Target;
         Mapping accepted = atBind;
         double error = bindError, protection = bindProtection;
         int iterations = 0;
-        if (!curves.All(c => Same(Requested(c),c.AtBind)))
+        if (edited==null || !curves.All(c => Same(Requested(c),c.AtBind)))
         {
             EnsureDomain(token);
             if (prepared == null)
@@ -310,26 +383,30 @@ public sealed class BezierSession
                 foreach (var s in curve.Samples)
                 {
                     if (curve.Protection) { targets.Add(s.Initial); continue; }
-                    var p = r.Path[s.Segment].At(s.T);
+                    if (r.Rest) { targets.Add(s.Source); continue; }
+                    var p = r.At(s.Segment,s.T);
                     targets.Add(r.Offset ? s.Initial+p : p);
                 }
             }
             accepted = prepared.Solve(targets.ToArray(),token,metric,out iterations);
-            protection = guards.Length == 0 ? 0 : guardError*accepted.DisplacementSlope+1e-7;
+            protection=0;
+            foreach (var guard in curves)
+                if (guard.Guard>=0)
+                    protection=Math.Max(protection,guard.ChordError*accepted.DisplacementSlope+1e-7);
             if (!(protection <= protectionTolerance)) throw new ArithmeticException("Protection budget exceeded.");
             error = 0;
             foreach (var curve in curves)
             {
                 if (curve.Protection && curve.Frame==null) continue;
                 var r = Requested(curve);
-                for (int j = 0; j < curve.Path.Length; j++)
+                foreach (var (c,target) in Sections(curve,r))
                 {
-                    var c = curve.Path[j];
-                    var diff = r.Offset ? default(Cubic)-r.Path[j] : c-r.Path[j];
+                    var diff = r.Rest ? default : r.Offset ? default(Cubic)-target : c-target;
                     var reference = curve.Preview || r.Offset ? curve.Frame : null;
+                    if (r.Rest) reference=null;
                     double l = accepted.DisplacementSlope+(reference?.DisplacementSlope ?? 0);
-                    if (curve.Preview && reference != null)
-                        l *= (1+reference.DisplacementSlope)/reference.MinimumAreaRatio;
+                    if (curve.Preview && curve.Frame is { } capture)
+                        l *= (1+capture.DisplacementSlope)/capture.MinimumAreaRatio;
                     if (curve.Protection)
                     {
                         try
@@ -354,11 +431,37 @@ public sealed class BezierSession
         }
         if (error>limit) throw new CurveAccuracyException("The saved binding exceeds the requested precision.");
         token.ThrowIfCancellationRequested();
-        edited.Target = request;
+        if (edited!=null) edited.Target = request;
         Iterations = iterations;
         ErrorBound = error;
         ProtectionBound = protection;
         return Current = accepted;
+    }
+
+    // Walk the common partition. Neither anchor insertion nor removal
+    // resamples the original binding or changes the factor's hard rows.
+    private static IEnumerable<(Cubic,Cubic)> Sections(Binding curve,Request r)
+    {
+        if (r.Knots==null)
+        {
+            for (int i=0;i<curve.Path.Length;i++) yield return (curve.Path[i],r.Path[i]);
+            yield break;
+        }
+        int a=0,b=0;
+        double start=0;
+        while (a<curve.Path.Length)
+        {
+            double end=Math.Min(a+1,r.Knots[b+1]);
+            Cubic Slice(Cubic c,double lo,double hi)
+            {
+                if (end<hi) c=c.Split((end-lo)/(hi-lo)).Left;
+                return start==lo ? c : c.Split((start-lo)/(end-lo)).Right;
+            }
+            yield return (Slice(curve.Path[a],a,a+1),Slice(r.Path[b],r.Knots[b],r.Knots[b+1]));
+            if (end==a+1) a++;
+            if (end==r.Knots[b+1]) b++;
+            start=end;
+        }
     }
 
     private double Bound(Mapping map,Binding curve,Mapping? reference,Cubic input,Cubic diff,
@@ -367,7 +470,10 @@ public sealed class BezierSession
         token.ThrowIfCancellationRequested();
         var mid = input.At(.5);
         var p = curve.Source(mid);
-        var hull = map.HullBound(reference,curve.Preview,p,input,diff);
+        // Reset on a deformed preview follows F_bind^-1(input), which is
+        // generally not cubic. Bound displacement directly in that case.
+        var hull = curve.Preview && curve.Frame!=null && reference==null
+            ? double.PositiveInfinity : map.HullBound(reference,curve.Preview,p,input,diff);
         if (hull <= limit) return hull;
         var d = map.Forward(p)-(reference?.Forward(p) ?? p);
         double upper = diff.Radius(default(Point)-d)+slope*input.Radius(mid);

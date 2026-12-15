@@ -35,7 +35,8 @@ public sealed class EditHistory
     }
 
     public static bool Same(Trace? a,Trace? b) => a==b ||
-        (a!=null && b!=null && a.Parts.AsSpan().SequenceEqual(b.Parts.AsSpan()));
+        (a!=null && b!=null && a.Parts.AsSpan().SequenceEqual(b.Parts.AsSpan()) &&
+         a.Knots.AsSpan().SequenceEqual(b.Knots.AsSpan()) && a.Modes.AsSpan().SequenceEqual(b.Modes.AsSpan()));
 
     public EditState Move(bool redo)
     {
@@ -49,7 +50,12 @@ public sealed class EditHistory
     // Discard a finished but unbound trace and its refinements together.
     public void DiscardTrace()
     {
-        while (CanUndo && entries[requested-1].After.Draft!=null) requested--;
+        while (CanUndo)
+        {
+            var entry=entries[requested-1];
+            if (entry.After.Draft==null || entry.Before.Session!=entry.After.Session) break;
+            requested--;
+        }
         Confirm();
     }
 }

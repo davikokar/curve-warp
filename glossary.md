@@ -59,6 +59,7 @@ Use these terms in the [PRD](docs/prd.md), user interface, code and tests. A can
 | Source Curve | Original feature geometry in original image coordinates, fixed except during Edit Source. |
 | Target Curve | Desired editable feature geometry. |
 | Curve Correspondence | Association between specific source and target positions. |
+| Parameter Knot | Position of an editable anchor in the original binding's parameterization. Each original segment spans one unit. |
 | Editing Lock | Prevents accidental geometry edits independently of binding. |
 | Draw Curve | Trace a photographic feature. |
 | Add / Move / Remove Anchor Point | Insert, reposition or delete an on-curve control. |

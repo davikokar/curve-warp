@@ -2,6 +2,8 @@ using CurveWarp.Geometry;
 
 namespace CurveWarp.Deformation;
 
+public sealed class CurveAccuracyException(string message) : ArithmeticException(message);
+
 // One fixed original-coordinate domain per session. Binding only captures
 // correspondence. Every accepted edit solves the complete absolute configuration.
 public sealed class BezierSession
@@ -139,6 +141,42 @@ public sealed class BezierSession
                 curve.Samples.Add(new(i,t,source,initial));
             }
         }
+        return Capture(curve,token);
+    }
+
+    // Keep the accepted map and the original mesh. On each visible triangle
+    // the change from the captured map to a future one is affine, so fixing
+    // both ends of a clipped chord holds the complete chord in place.
+    public int ProtectPreview(Cubic[] path,CancellationToken token=default)
+    {
+        token.ThrowIfCancellationRequested();
+        Validate(path,true);
+        EnsureDomain(token);
+        var frame=Current.Identity ? new Mapping(mesh!,_=>default) : Current;
+        var curve=new Binding(path.ToArray(),frame,true,true);
+        var points=new Dictionary<Point,Point>();
+        for (int i=0;i<path.Length;i++)
+        {
+            var c=path[i];
+            if (c.ChordError>1e-9)
+            {
+                frame.PinCurvedTrace(c,points,token);
+                continue;
+            }
+            foreach (var p in frame.ChordCuts(c.A,c.D,token))
+            {
+                var source=frame.Inverse(p);
+                if ((frame.Forward(source)-p).Length>1e-7)
+                    throw new ArithmeticException("Protection correspondence failed.");
+                points[source]=p;
+            }
+        }
+        foreach (var (source,p) in points) curve.Samples.Add(new(0,0,source,p));
+        return Capture(curve,token);
+    }
+
+    private int Capture(Binding curve,CancellationToken token)
+    {
         token.ThrowIfCancellationRequested();
         curves.Add(curve);
         foreach (var binding in curves) binding.AtBind = binding.Target;
@@ -216,15 +254,32 @@ public sealed class BezierSession
     }
 
     public Mapping SetTarget(int id,Cubic[] target,CancellationToken token = default) =>
-        Edit(id,target,false,token);
+        Edit(id,target,false,tolerance,token);
+
+    // Preview only. The limit applies between hard samples, in original pixels.
+    // No changes to mesh, factor, requested positions or protection.
+    public Mapping SetPreviewTarget(int id,Cubic[] target,double limit,CancellationToken token = default)
+    {
+        if (!double.IsFinite(limit) || limit<tolerance) throw new ArgumentOutOfRangeException(nameof(limit));
+        return Edit(id,target,false,limit,token);
+    }
 
     public Mapping SetOffset(int id,Cubic[] offset,CancellationToken token = default) =>
-        Edit(id,offset,true,token);
+        Edit(id,offset,true,tolerance,token);
 
     private static bool Same(Request a, Request b) =>
         a.Offset == b.Offset && a.Path.AsSpan().SequenceEqual(b.Path);
 
-    private Mapping Edit(int id,Cubic[] path,bool offset,CancellationToken token)
+    private void EnsureDomain(CancellationToken token)
+    {
+        if (mesh!=null) return;
+        var domain=PreparedPolylineWarp.Prepare(width,height,step,[],guards,token,refinement,prior);
+        mesh=domain.Mesh;
+        energy=domain.Energy;
+        if (correctedMetric) metric=new(mesh,energy,step);
+    }
+
+    private Mapping Edit(int id,Cubic[] path,bool offset,double limit,CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         var edited = curves[id];
@@ -232,24 +287,18 @@ public sealed class BezierSession
             throw new ArgumentException("Protected path or changed segment count.");
         Validate(path,false);
         var request = new Request(path.ToArray(),offset);
-        if (Same(request,edited.Target)) return Current;
+        if (Same(request,edited.Target) && ErrorBound<=limit) return Current;
         Request Requested(Binding c) => c == edited ? request : c.Target;
         Mapping accepted = atBind;
         double error = bindError, protection = bindProtection;
         int iterations = 0;
         if (!curves.All(c => Same(Requested(c),c.AtBind)))
         {
-            if (mesh == null)
-            {
-                var domain = PreparedPolylineWarp.Prepare(width,height,step,[],guards,token,refinement,prior);
-                mesh = domain.Mesh;
-                energy = domain.Energy;
-                if (correctedMetric) metric = new(mesh,energy,step);
-            }
+            EnsureDomain(token);
             if (prepared == null)
             {
                 var points = curves.SelectMany(c => c.Samples.Select(s => s.Source)).ToArray();
-                prepared = new(mesh,energy!,points,token);
+                prepared = new(mesh!,energy!,points,token);
                 Preparations++;
             }
             var targets = new List<Point>();
@@ -258,6 +307,7 @@ public sealed class BezierSession
                 var r = Requested(curve);
                 foreach (var s in curve.Samples)
                 {
+                    if (curve.Protection) { targets.Add(s.Initial); continue; }
                     var p = r.Path[s.Segment].At(s.T);
                     targets.Add(r.Offset ? s.Initial+p : p);
                 }
@@ -268,7 +318,7 @@ public sealed class BezierSession
             error = 0;
             foreach (var curve in curves)
             {
-                if (curve.Protection) continue;
+                if (curve.Protection && curve.Frame==null) continue;
                 var r = Requested(curve);
                 for (int j = 0; j < curve.Path.Length; j++)
                 {
@@ -278,10 +328,29 @@ public sealed class BezierSession
                     double l = accepted.DisplacementSlope+(reference?.DisplacementSlope ?? 0);
                     if (curve.Preview && reference != null)
                         l *= (1+reference.DisplacementSlope)/reference.MinimumAreaRatio;
-                    error = Math.Max(error,Bound(accepted,curve,reference,c,diff,l,0,token));
+                    if (curve.Protection)
+                    {
+                        try
+                        {
+                            protection=Math.Max(protection,Bound(accepted,curve,reference,c,default,l,0,protectionTolerance,token));
+                        }
+                        catch (CurveAccuracyException e)
+                        {
+                            throw new ArithmeticException("Protection budget exceeded.",e);
+                        }
+                        continue;
+                    }
+                    double bound;
+                    try { bound=Bound(accepted,curve,reference,c,diff,l,0,tolerance,token); }
+                    catch (CurveAccuracyException) when (limit>tolerance)
+                    {
+                        bound=Bound(accepted,curve,reference,c,diff,l,0,limit,token);
+                    }
+                    error=Math.Max(error,bound);
                 }
             }
         }
+        if (error>limit) throw new CurveAccuracyException("The saved binding exceeds the requested precision.");
         token.ThrowIfCancellationRequested();
         edited.Target = request;
         Iterations = iterations;
@@ -291,21 +360,23 @@ public sealed class BezierSession
     }
 
     private double Bound(Mapping map,Binding curve,Mapping? reference,Cubic input,Cubic diff,
-        double slope,int depth,CancellationToken token)
+        double slope,int depth,double limit,CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         var mid = input.At(.5);
         var p = curve.Source(mid);
         var hull = map.HullBound(reference,curve.Preview,p,input,diff);
-        if (hull <= tolerance) return hull;
+        if (hull <= limit) return hull;
         var d = map.Forward(p)-(reference?.Forward(p) ?? p);
         double upper = diff.Radius(default(Point)-d)+slope*input.Radius(mid);
-        if (upper <= tolerance) return upper;
-        if (depth >= 20 || (d+diff.At(.5)).Length > tolerance)
-            throw new ArithmeticException($"Unresolved curve near {p}, residual {(d+diff.At(.5)).Length}.");
+        if (upper <= limit) return upper;
+        // A held preview trace can cross a highly compressed triangle. The
+        // inverse stretch bound needs finer intervals at those crossings.
+        if (depth >= (curve.Protection ? 32 : 20) || (d+diff.At(.5)).Length > limit)
+            throw new CurveAccuracyException($"Unresolved curve near {p}, residual {(d+diff.At(.5)).Length}.");
         var (a,b) = input.Split();
         var (u,v) = diff.Split();
-        return Math.Max(Bound(map,curve,reference,a,u,slope,depth+1,token),
-            Bound(map,curve,reference,b,v,slope,depth+1,token));
+        return Math.Max(Bound(map,curve,reference,a,u,slope,depth+1,limit,token),
+            Bound(map,curve,reference,b,v,slope,depth+1,limit,token));
     }
 }

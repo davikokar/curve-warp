@@ -18,6 +18,26 @@ public sealed record Trace(ImmutableArray<Cubic> Parts)
         }
     }
 
+    // Match the change in displacement per unit of starting arc length
+    // on both sides of a join. Aligned arms stay aligned even at unequal lengths.
+    public Trace MoveLinked(Control id,Point delta)
+    {
+        int i=id.Segment;
+        if (id.Slot==1 && i>0)
+            return Pair(Parts[i].A,Parts[i].B,Parts[i-1].C,new(i-1,2));
+        if (id.Slot==2 && i+1<Parts.Length)
+            return Pair(Parts[i].D,Parts[i].C,Parts[i+1].B,new(i+1,1));
+        return Move(id,delta);
+
+        Trace Pair(Point anchor,Point handle,Point opposite,Control other)
+        {
+            double length=(handle-anchor).Length;
+            var moved=Move(id,delta);
+            if (length<1e-6) return moved;
+            return moved.Move(other,delta*(-(opposite-anchor).Length/length));
+        }
+    }
+
     public Trace Move(Control id,Point delta,bool symmetric=false)
     {
         int i=id.Segment;

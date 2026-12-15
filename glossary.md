@@ -71,7 +71,7 @@ Use these terms in the [PRD](docs/prd.md), user interface, code and tests. A can
 | Reset Curve | Set target equal to source while remaining bound. |
 | Disable | Suspend a contribution without losing configuration. |
 | Unbind | Remove the binding and return to tracing. |
-| Protection Curve | Hard constraint requiring zero displacement along a curve. |
+| Protection Curve | Hard constraint requiring zero further displacement along a curve from the moment it is protected. A trace on a corrected preview retains its current position. |
 | Protection Mask | Region with fixed or otherwise constrained motion. |
 | Linked Intersection | Explicit shared point that edits connected curves together. |
 | Hard / Soft Constraint | Required geometry within tolerance / weighted preference with reported residual. |

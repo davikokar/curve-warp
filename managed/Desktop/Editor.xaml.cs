@@ -4,6 +4,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using CurveWarp.Editing;
+using CurveWarp.Deformation;
 using CurveWarp.Geometry;
 using Microsoft.Win32;
 using P=CurveWarp.Geometry.Point;
@@ -14,13 +15,14 @@ namespace CurveWarp.Desktop;
 public partial class Editor : Window
 {
     private record Frame(Session State,BitmapSource Image);
-    private record Drag(Trace Start,Control Id,P Down,Frame Before);
+    private record Drag(Trace Start,Control? Id,P Down,Frame Before);
     private readonly PreviewQueue<Frame> queue=new();
     internal Task Pending => queue.Drain;
     private Drag? drag;
     private Frame? previousFrame,transaction;
     private P? pan;
     private bool drawing,fit=true,busy,loading;
+    private bool retryAccuracy;
     private Session? State => Canvas.State;
     private Trace? Active => Canvas.Draft ?? (Canvas.Selected>=0 ? State!.Features[Canvas.Selected].Path : null);
     private bool Editable => Canvas.Selected<0 || !State!.Features[Canvas.Selected].Protected;
@@ -43,10 +45,23 @@ public partial class Editor : Window
         Discard.IsEnabled=!loading && (busy || drawing || Canvas.Draft!=null || drag!=null);
         Undo.IsEnabled=ready && previousFrame!=null && Canvas.Draft==null && !drawing;
         BindButton.IsEnabled=ready && !drawing && Canvas.Selected<0 && Canvas.Draft!=null;
-        Guard.IsEnabled=BindButton.IsEnabled && State!.CanProtect;
+        Guard.IsEnabled=BindButton.IsEnabled;
         Directions.IsEnabled=ready && Canvas.Selected>=0 && Editable && Canvas.Draft==null;
+        LargerBends.IsEnabled=ready;
+        MoveEdges.IsEnabled=ready && State!.CanChangeEdges;
+        Accuracy.Text=!Canvas.Compare && State is { Approximate:true } current
+            ? $"Approximate · ≤ {Math.Ceiling(current.ErrorBound*100)/100:F2} original px":"";
         List.IsEnabled=ready && !drawing && Canvas.Draft==null;
-        Canvas.Cursor=drawing?Cursors.Cross:Cursors.Arrow;
+        Canvas.Cursor=drawing?Cursors.Cross:drag is { Id:null }?Cursors.SizeAll:Cursors.Arrow;
+        Overlays.IsEnabled=State!=null && !Canvas.Compare;
+        Overlays.Content=Canvas.Hidden?"Overlays off":"Overlays on";
+        Overlays.Background=Canvas.Hidden?Brushes.DimGray:Brushes.SteelBlue;
+        OriginalButton.IsEnabled=State!=null;
+        OriginalButton.Content=Canvas.Compare?"Showing original":"Hold to see original";
+        Metadata.Visibility=Canvas.Compare?Visibility.Collapsed:Visibility.Visible;
+        ComparisonHint.Visibility=Canvas.Compare?Visibility.Visible:Visibility.Collapsed;
+        if (Canvas.Compare) ComparisonHint.Text=State?.Map.Identity==true
+            ?"Original · No correction yet":"Uncorrected photo · Release to return";
         Zoom.Text=State==null?"":$"{Canvas.View.Scale*VisualTreeHelper.GetDpi(Canvas).DpiScaleX:P0}";
         if (message!=null)
         {
@@ -82,6 +97,9 @@ public partial class Editor : Window
     {
         queue.Cancel();
         previousFrame=transaction=null;
+        LargerBends.IsChecked=false;
+        MoveEdges.IsChecked=session.MovingEdges;
+        retryAccuracy=false;
         Canvas.Selected=-1;
         Canvas.First=null;
         Canvas.Draft=null;
@@ -136,14 +154,14 @@ public partial class Editor : Window
 
     private void Toggle(object sender,RoutedEventArgs e)
     {
-        if (drag!=null) return;
+        if (!Overlays.IsEnabled || drag!=null) return;
         Canvas.Hidden=!Canvas.Hidden;
         Refresh(Canvas.Hidden?"Overlays hidden. Press Ctrl+H to resume editing.":"Overlays visible.");
     }
 
     private void Compare(object sender,MouseButtonEventArgs e)
     {
-        Canvas.Compare=e.ButtonState==MouseButtonState.Pressed;
+        Canvas.Compare=e.RoutedEvent==PreviewMouseLeftButtonDownEvent;
         Refresh();
     }
 
@@ -181,12 +199,13 @@ public partial class Editor : Window
     private void SelectFeature(object sender,System.Windows.Controls.SelectionChangedEventArgs e)
     {
         Canvas.Selected=List.SelectedIndex;
-        Refresh(Canvas.Selected<0?"":Editable?"Drag controls or straighten the target.":"Protected in original coordinates.");
+        Refresh(Canvas.Selected<0?"":Editable?"Drag the line to move the curve, or drag a square or circle to reshape it.":"Protected where you traced it.");
     }
 
     private void Cancel(object sender,RoutedEventArgs e)
     {
         queue.Cancel();
+        retryAccuracy=false;
         busy=false;
         if (transaction!=null) ShowFrame(transaction);
         transaction=null;
@@ -230,11 +249,12 @@ public partial class Editor : Window
     private void CaptureTrace(bool protect)
     {
         var path=Canvas.Draft!;
+        bool moveEdges=MoveEdges.IsChecked==true;
         var state=State!;
         var image=Canvas.Preview!;
         busy=true;
         Refresh("Checking trace…");
-        queue.Submit(t=>new(state.Bind(path,protect,t),image),frame=>
+        queue.Submit(t=>new(state.Bind(path,protect,t,moveEdges),image),frame=>
         {
             previousFrame=new(state,image);
             ShowFrame(frame);
@@ -244,7 +264,7 @@ public partial class Editor : Window
             Canvas.Invalid=false;
             List.Items.Add($"{List.Items.Count+1}    "+(protect?"Protected":"Bound"));
             List.SelectedIndex=List.Items.Count-1;
-            Refresh(protect?"Protected. Draw another feature.":"Bound without changing pixels. Drag controls or straighten.");
+            Refresh(protect?"Protected at its current position. Select a bound curve to keep editing.":"Bound. Drag the gold line to move the curve and warp the photo. Drag squares or circles to reshape it.");
         },ex=>{ busy=false; Canvas.Invalid=true; Refresh(ex.Message,true); });
     }
 
@@ -258,9 +278,17 @@ public partial class Editor : Window
         catch (ArgumentException ex) { Refresh(ex.Message,true); }
     }
 
+    private void AllowBends(object sender,RoutedEventArgs e)
+    {
+        if (retryAccuracy && Canvas.Invalid && Canvas.Selected>=0 && Canvas.Draft is Trace path)
+            Request(path);
+    }
+
     internal void Request(Trace path)
     {
         var state=State!;
+        bool approximate=LargerBends.IsChecked==true;
+        retryAccuracy=false;
         transaction??=new(state,Canvas.Preview!);
         int id=Canvas.Selected;
         Canvas.Draft=path;
@@ -268,7 +296,7 @@ public partial class Editor : Window
         // While a drag solve runs, keep just the newest pointer geometry.
         // Mouse-up submits immediately and supersedes any active work.
         if (busy && drag!=null) { Refresh(); return; }
-        bool Superseded()
+        bool ContinueDrag()
         {
             busy=false;
             if (drag==null || ReferenceEquals(path,Canvas.Draft)) return false;
@@ -280,33 +308,44 @@ public partial class Editor : Window
         Refresh("Updating preview…");
         queue.Submit(token=>
         {
-            var next=state.Edit(id,path,token);
+            var next=state.Edit(id,path,token,allowApproximation:approximate);
             return new(next,PhotoFile.Bitmap(next.Photo,next.Pixels));
         },frame=>
         {
-            if (Superseded()) return;
+            // A validated frame for this active drag can advance the photo while
+            // the overlay follows the pointer. Release and cancel invalidate its revision.
             ShowFrame(frame);
+            if (ContinueDrag()) return;
             if (drag==null)
             {
                 previousFrame=transaction;
                 transaction=null;
                 Canvas.Draft=null;
             }
-            Refresh($"Curve {id+1}   ·   {timer.Elapsed.TotalMilliseconds:F0} ms   ·   maximum error bound {State!.ErrorBound:F4} px");
+            var map=frame.State.Map;
+            string warning=map.MinimumAreaRatio<.25 || map.MaximumAreaRatio>4
+                ? "   ·   Strong local distortion. Inspect the photo at 100%." : "";
+            Refresh($"Curve {id+1}   ·   {timer.Elapsed.TotalMilliseconds:F0} ms"+
+                (frame.State.Approximate?"":$"   ·   maximum error bound {frame.State.ErrorBound:F4} px")+warning);
         },ex=>
         {
-            if (Superseded()) return;
+            if (ContinueDrag()) return;
             if (drag==null)
             {
                 if (transaction?.State!=State) previousFrame=transaction;
                 transaction=null;
             }
             Canvas.Invalid=true;
+            retryAccuracy=ex is CurveAccuracyException && !approximate;
             string reason=ex.Message switch
             {
+                _ when retryAccuracy=>"Cannot match within 0.05 original px. Enable Allow larger bends to retry.",
+                _ when ex is CurveAccuracyException=>"Cannot match within half a preview pixel. Try a longer segment or a gentler bend.",
                 var m when m.StartsWith("Incompatible")=>"Check other targets, protected features and fixed borders for conflicts.",
-                var m when m.StartsWith("Unresolved curve")=>"The mesh cannot resolve this shape within 0.05 px. Try a smaller move.",
-                var m when m.StartsWith("Foldover")=>"The edit folds or collapses the image. Reduce the move.",
+                var m when m.StartsWith("Protection budget")=>"The protected curve would move too far. Adjust the target.",
+                var m when m.StartsWith("Foldover") && !state.MovingEdges=>
+                    "The image folds. For more room near borders, choose Let photo edges move before the first binding.",
+                var m when m.StartsWith("Foldover")=>"The image folds even with moving edges. Change the direction or reduce the move.",
                 _=>ex.Message
             };
             Refresh($"Curve {id+1} rejected. {reason} Last valid preview retained. Esc to clear.",true);
@@ -331,15 +370,25 @@ public partial class Editor : Window
             AddAnchor(p);
             return;
         }
-        if (!Editable || Active is not Trace trace) return;
+        if (BeginDrag(q) && !Canvas.CaptureMouse()) Cancel(sender,new RoutedEventArgs());
+    }
+
+    internal bool BeginDrag(P screen)
+    {
+        if (State==null || drawing || busy || Canvas.Hidden || Canvas.Compare ||
+            !Editable || Active is not Trace trace) return false;
+        var p=Canvas.View.Image(screen);
+        Control? control=null;
         foreach (var (id,pos) in trace.Controls().OrderBy(c=>(c.Position-p).Length))
         {
             if ((pos-p).Length*Canvas.View.Scale>9) break;
-            drag=new(trace,id,p,new(State,Canvas.Preview!));
-            Canvas.CaptureMouse();
-            Refresh();
+            control=id;
             break;
         }
+        if (control==null && !Canvas.HitsStroke(trace,screen)) return false;
+        drag=new(trace,control,p,new(State,Canvas.Preview!));
+        Refresh();
+        return true;
     }
 
     internal void AddAnchor(P p)
@@ -366,21 +415,32 @@ public partial class Editor : Window
             pan=q;
             Refresh();
         }
-        else if (drag!=null)
-        {
-            var delta=Canvas.View.Image(q)-drag.Down;
-            var trace=Keyboard.Modifiers.HasFlag(ModifierKeys.Control)
-                ? drag.Start.Transform(p=>p+delta)
-                : drag.Start.Move(drag.Id,delta,Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
-            Canvas.Invalid=false;
-            if (Canvas.Selected>=0) Request(trace);
-            else { Canvas.Draft=trace; Refresh(); }
-        }
+        else if (drag!=null) UpdateDrag(q,Keyboard.Modifiers);
+    }
+
+    internal void UpdateDrag(P screen,ModifierKeys modifiers)
+    {
+        if (drag==null) return;
+        var delta=Canvas.View.Image(screen)-drag.Down;
+        Trace trace;
+        if (drag.Id is not Control id || modifiers.HasFlag(ModifierKeys.Control))
+            trace=drag.Start.Transform(p=>p+delta);
+        else if (Canvas.Selected>=0 && (modifiers & (ModifierKeys.Shift|ModifierKeys.Alt))==0)
+            trace=drag.Start.MoveLinked(id,delta);
+        else trace=drag.Start.Move(id,delta,modifiers.HasFlag(ModifierKeys.Shift));
+        Canvas.Invalid=false;
+        if (Canvas.Selected>=0) Request(trace);
+        else { Canvas.Draft=trace; Refresh(); }
     }
 
     private void Up(object sender,MouseButtonEventArgs e)
     {
         if (!Canvas.IsMouseCaptured) return;
+        EndDrag();
+    }
+
+    internal void EndDrag()
+    {
         bool final=drag!=null && Canvas.Selected>=0 && Canvas.Draft!=null;
         pan=null;
         drag=null;
@@ -403,7 +463,7 @@ public partial class Editor : Window
         if (ctrl && e.Key==Key.O) Open(sender,e);
         else if (ctrl && e.Key==Key.H) Toggle(sender,e);
         else if (ctrl && e.Key==Key.Z && Undo.IsEnabled) Revert(sender,e);
-        else if (e.Key==Key.O && drag==null) { Canvas.Compare=true; Refresh(); }
+        else if (e.Key==Key.O && drag==null && State!=null) { Canvas.Compare=true; Refresh(); }
         else if (e.Key==Key.F && drag==null) Fit(sender,e);
         else if (e.Key==Key.Escape && Discard.IsEnabled) Cancel(sender,e);
         else if (e.Key==Key.Enter && Finish.IsEnabled) Complete(sender,e);

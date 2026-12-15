@@ -62,6 +62,9 @@ static class Program
         Check(a.D==b.A && (a.C+b.B-a.D*2).Length<1e-10 && path.Parts[0].D==new Point(40,14),"joined anchors");
         Check((path.Straighten(Direction.BestFit).Parts[1].D-path.Parts[1].D).Length<1e-10,"fit");
         Check(path.Straighten(Direction.Vertical).Parts.All(c=>c.A.X==40 && c.D.X==40),"vertical");
+        Trace uneven=new([Cubic.Line(new(0,0),new(30,0)),Cubic.Line(new(30,0),new(90,0))]);
+        var linked=uneven.MoveLinked(new(1,1),new(2,6));
+        Check(linked.Parts[0].C==new Point(19,-3) && linked.Parts[1].B==new Point(52,6),"unequal arms");
         Reject(()=>new Trace([Cubic.Line(new(0,0),new(0,1))]).Straighten(Direction.Horizontal),"collapse");
     }
 
@@ -81,15 +84,19 @@ static class Program
         var target=bow.Straighten(Direction.Horizontal);
         var edit=bound.Edit(1,target);
         Check(edit.ErrorBound<=.05 && !edit.Pixels.SequenceEqual(photo.Original),"odd image");
+        var mobile=start.Bind(guard,true).Bind(bow,movingEdges:true).Edit(1,target,allowApproximation:true);
+        Check(mobile.MovingEdges && (mobile.Source(1,0,.5)-bow.Parts[0].At(.5)).Length<1e-8,"padded coordinates");
         for (int i=0;i<=1000;i++)
         {
             Point p=new(w*i/1000.0,249.5);
             Check((edit.Map.Forward(p)-p).Length<1e-7,"continuous protection");
+            Check((mobile.Map.Forward(p)-p).Length<1e-7,"padded protection");
         }
+        foreach (var frame in new[]{edit,mobile})
         for (int y=0;y<rh;y+=7)
         for (int x=0;x<rw;x+=5)
         {
-            Point p=edit.Map.Inverse(new((x+.5)*w/rw,(y+.5)*h/rh));
+            Point p=frame.Map.Inverse(new((x+.5)*w/rw,(y+.5)*h/rh));
             double u=Math.Clamp(p.X*rw/w-.5,0,rw-1),v=Math.Clamp(p.Y*rh/h-.5,0,rh-1);
             for (int k=0;k<3;k++)
             {
@@ -100,10 +107,37 @@ static class Program
                     int ix=(int)u+i,iy=(int)v+j;
                     if (ix<rw && iy<rh) sum+=photo.Original[(iy*rw+ix)*3+k]*(1-Math.Abs(u-ix))*(1-Math.Abs(v-iy));
                 }
-                Check(Math.Abs(sum-edit.Pixels[(y*rw+x)*3+k])<=.5000001,"scaled inverse sample");
+                Check(Math.Abs(sum-frame.Pixels[(y*rw+x)*3+k])<=.5000001,"scaled inverse sample");
             }
         }
         Trace second=new([Cubic.Line(new(70,366),new(570,366))]);
+        var beforeMove=start.Bind(bow).Bind(second,true);
+        var beforeResult=beforeMove.Edit(0,target);
+        Check((beforeResult.Map.Forward(new(350,366))-new Point(350,366)).Length<1e-7,
+            "protect between binding and first edit");
+        var held=edit.Bind(second,true);
+        Check(held.Map==edit.Map && held.Pixels.SequenceEqual(edit.Pixels),"protect without a jump");
+        Check((held.Source(2,0,.5)-second.Parts[0].At(.5)).Length>1e-5,"already deformed feature");
+        Reject(()=>held.Edit(2,target),"read-only protection");
+        var locked=edit.Bind(target,true);
+        Reject(()=>locked.Edit(1,target.Transform(p=>p+new Point(0,2)),allowApproximation:true),"protected conflict");
+        Check(locked.Map==edit.Map && locked.Pixels.SequenceEqual(edit.Pixels),"protected conflict retained frame");
+        var later=held.Edit(1,target.Transform(p=>p+new Point(0,3)),allowApproximation:true);
+        Check(!later.Pixels.SequenceEqual(held.Pixels),"edit beside preview protection");
+        for (int i=0;i<=1000;i++)
+        {
+            var p=second.Parts[0].At(i/1000.0);
+            Check((later.Map.Forward(edit.Map.Inverse(p))-p).Length<1e-7,"hold preview line");
+            var q=new Point(w*i/1000.0,249.5);
+            Check((later.Map.Forward(q)-q).Length<1e-7,"keep initial protection");
+        }
+        var curved=second.Move(new(0,1),new(0,-15));
+        var fixedBow=edit.Bind(curved,true).Edit(1,target.Transform(p=>p+new Point(0,3)),allowApproximation:true);
+        for (int i=0;i<=1000;i++)
+        {
+            var p=curved.Parts[0].At(i/1000.0);
+            Check((fixedBow.Map.Forward(edit.Map.Inverse(p))-p).Length<=.002,"hold preview cubic");
+        }
         var added=edit.Bind(second);
         Check(added.Map==edit.Map && added.Pixels.SequenceEqual(edit.Pixels),"preview bind");
         var both=added.Edit(2,second.Transform(p=>p+new Point(0,2)));
@@ -111,6 +145,10 @@ static class Program
         Reject(()=>both.Edit(1,target.Transform(p=>p+new Point(0,400))),"fold");
         var conflict=bound.Bind(bow);
         Reject(()=>conflict.Edit(1,target),"conflict");
+        Reject(()=>conflict.Edit(1,target,allowApproximation:true),"preview conflict");
+        Reject(()=>both.Edit(1,target.Transform(p=>p+new Point(0,400)),allowApproximation:true),"preview fold");
+        var precise=bound.Edit(1,target,allowApproximation:true);
+        Check(!precise.Approximate && precise.Pixels.SequenceEqual(edit.Pixels),"strict result preserved");
         Check(bound.Map.Identity && edit.Map==added.Map,"fork isolation");
         using var stop=new CancellationTokenSource();
         stop.Cancel();
@@ -161,9 +199,50 @@ static class Program
         file.Write(current.Pixels);
     }
 
+    static void BendTrial()
+    {
+        var watch=Stopwatch.StartNew();
+        var photo=new Photo(6000,4000,1024,683,new byte[1024*683*3]);
+        int strict=0,approximate=0,folds=0,strong=0;
+        foreach (int n in new[]{1,3,5})
+        foreach (int rise in new[]{0,330})
+        {
+            Point Anchor(int i)=>new(650+4500.0*i/n,1710+rise*Math.Sin(Math.PI*i/n)+114*i);
+            Trace trace=new([..Enumerable.Range(0,n).Select(i=>Cubic.Line(Anchor(i),Anchor(i+1)))]);
+            var state=new Session(photo).Bind(trace);
+            foreach (int dy in new[]{10,30,60,120,240,480,960,1440,1920})
+            {
+                var target=trace.MoveLinked(new(n/2,1),new(0,dy));
+                try
+                {
+                    state=state.Edit(0,target,allowApproximation:true);
+                }
+                catch (ArithmeticException e) when (e.Message.StartsWith("Foldover"))
+                {
+                    folds++;
+                    continue;
+                }
+                if (state.Approximate) approximate++; else strict++;
+                if (state.Map.MinimumAreaRatio<.25 || state.Map.MaximumAreaRatio>4) strong++;
+                Check(state.ErrorBound<=state.PreviewLimit && state.Preparations==1,"fixed bend domain");
+                for (int j=0;j<n;j++)
+                for (int k=0;k<=1000;k++)
+                {
+                    double t=k/1000.0;
+                    var difference=state.Map.Forward(trace.Parts[j].At(t))-target.Parts[j].At(t);
+                    Check(difference.Length<=state.ErrorBound+1e-8,"large bend correspondence");
+                }
+            }
+        }
+        Console.WriteLine($"54 bends: {strict} strict, {approximate} approximate, {folds} folds, {strong} strong accepted. "+
+            $"{watch.Elapsed.TotalSeconds:F2} s, peak {Process.GetCurrentProcess().PeakWorkingSet64/1048576.0:F1} MiB");
+        Check(strict+approximate==52 && folds==2 && strong>0,"large bend sweep");
+    }
+
     [STAThread]
     static void Main(string[] args)
     {
+        if (args is ["--bends"]) { BendTrial(); return; }
         Controls();
         Queue();
         OddRaster();
@@ -190,7 +269,7 @@ static class Program
         panel.Arrange(new(0,0,1100,720));
         var original=PhotoFile.Bitmap(photo,photo.Original);
         window.SetPhoto(new(photo),original,"large.jpg");
-        void Drain()
+        void Drain(bool rejected=false)
         {
             var dispatcher=window.Dispatcher;
             var frame=new DispatcherFrame();
@@ -198,7 +277,7 @@ static class Program
             task.ContinueWith(_=>dispatcher.BeginInvoke(()=>frame.Continue=false));
             Dispatcher.PushFrame(frame);
             task.GetAwaiter().GetResult();
-            Check(!window.Canvas.Invalid,window.Status.Text);
+            Check(window.Canvas.Invalid==rejected,window.Status.Text);
         }
         void Press(Button button)
         {
@@ -206,11 +285,15 @@ static class Program
             button.RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
             Drain();
         }
-        window.AddAnchor(new(145.5,350.1));
-        window.AddAnchor(new(1377.3,364.2));
-        Press(window.Finish);
-        window.Canvas.Draft=window.Canvas.Draft!.Move(new(0,1),new(0,-35)).Move(new(0,2),new(0,-35));
-        Press(window.BindButton);
+        void BindBow()
+        {
+            window.AddAnchor(new(145.5,350.1));
+            window.AddAnchor(new(1377.3,364.2));
+            Press(window.Finish);
+            window.Canvas.Draft=window.Canvas.Draft!.Move(new(0,1),new(0,-35)).Move(new(0,2),new(0,-35));
+            Press(window.BindButton);
+        }
+        BindBow();
         Check(window.Canvas.Preview==original,"display identity");
         var timer=Stopwatch.StartNew();
         Press((Button)window.Directions.Children[0]);
@@ -243,6 +326,177 @@ static class Program
         encoder.Frames.Add(BitmapFrame.Create(bitmap));
         using var file=new FileStream(output,FileMode.CreateNew);
         encoder.Save(file);
+
+        // Exercise pointer edits after timing the first Best fit command.
+        window.SetPhoto(new(photo),original,"large.jpg");
+        BindBow();
+        var bound=window.Canvas.State!;
+        var curve=bound.Features[0].Path.Parts[0];
+        var middle=window.Canvas.View.Screen(curve.At(.5));
+        var shift=new Point(0,4)*window.Canvas.View.Scale;
+        Press(window.Overlays);
+        Check(window.Canvas.Hidden && Equals(window.Overlays.Content,"Overlays off") &&
+              !window.BeginDrag(middle),"hidden curve");
+        Press(window.Overlays);
+        Check(!window.Canvas.Hidden && Equals(window.Overlays.Content,"Overlays on"),"visible curve");
+        Check(!window.BeginDrag(middle+new Point(0,15)) && window.BeginDrag(middle),"stroke hit");
+        window.UpdateDrag(middle+shift,0);
+        window.UpdateDrag(middle+shift*2,0);
+        Drain();
+        Check(!window.Canvas.State!.Pixels.SequenceEqual(bound.Pixels),"photo during drag");
+        Press(window.Discard);
+        Check(window.Canvas.State==bound && window.Canvas.Preview==original,"cancel drag");
+        Check(window.BeginDrag(middle),"restart drag");
+        window.UpdateDrag(middle+shift,0);
+        window.UpdateDrag(middle+shift*2,0);
+        window.EndDrag();
+        Drain();
+        var moved=window.Canvas.State!;
+        foreach (var (id,pos) in moved.Features[0].Path.Controls())
+        {
+            var before=bound.Features[0].Path.Controls().Single(c=>c.Id==id).Position;
+            Check((pos-before-new Point(0,8)).Length<1e-8,"absolute stroke translation");
+        }
+        Check(!moved.Pixels.SequenceEqual(bound.Pixels) && moved.Source(0,0,.5)==curve.At(.5),"bound translation");
+        void Compare(System.Windows.RoutedEvent evt) =>
+            window.OriginalButton.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(
+                System.Windows.Input.Mouse.PrimaryDevice,0,System.Windows.Input.MouseButton.Left){RoutedEvent=evt});
+        Compare(Button.PreviewMouseLeftButtonDownEvent);
+        Check(window.Canvas.Compare && Equals(window.OriginalButton.Content,"Showing original"),"hold original");
+        Compare(Button.PreviewMouseLeftButtonUpEvent);
+        Check(!window.Canvas.Compare && window.Canvas.State==moved,"release original");
+        Press(window.Undo);
+        Check(window.Canvas.State==bound && window.Canvas.Preview==original,"undo whole drag");
+        var endpointArm=window.Canvas.View.Screen(curve.B);
+        Check(window.BeginDrag(endpointArm),"grab endpoint handle");
+        window.UpdateDrag(endpointArm+shift*5,0);
+        window.EndDrag();
+        Drain();
+        Check(!window.Canvas.State!.Pixels.SequenceEqual(bound.Pixels) &&
+              window.Canvas.State.Features[0].Path.Parts[0].C==curve.C,"single handle deformation");
+
+        // Off-grid joins on a long photograph. An independent tangent edit
+        // previously failed the continuous check even at a few original pixels.
+        window.SetPhoto(new(photo),original,"large.jpg");
+        double scale=photo.Width/6000.0;
+        for (int i=0;i<=3;i++)
+            window.AddAnchor(new Point(650+1500*i,1710+i*114)*scale);
+        Press(window.Finish);
+        Press(window.BindButton);
+        var joined=window.Canvas.State!;
+        var source=joined.Features[0].Path;
+        var arm=window.Canvas.View.Screen(source.Parts[1].B);
+        Check(window.BeginDrag(arm),"grab independent handle");
+        window.UpdateDrag(arm+shift,System.Windows.Input.ModifierKeys.Alt);
+        Check(window.Canvas.Draft!.Parts[0]==source.Parts[0],"Alt leaves opposite arm alone");
+        Press(window.Discard);
+        foreach (var handle in new[]{source.Parts[1].B,source.Parts[0].C})
+        {
+            var down=window.Canvas.View.Screen(handle);
+            Check(window.BeginDrag(down),"grab bound handle");
+            var delta=new Point(0,60*scale);
+            window.UpdateDrag(down+delta*window.Canvas.View.Scale,0);
+            window.EndDrag();
+            Drain();
+            var result=window.Canvas.State!;
+            var parts=result.Features[0].Path.Parts;
+            var left=parts[0].C-source.Parts[0].C;
+            var right=parts[1].B-source.Parts[1].B;
+            Check((left+right).Length<1e-8 && ((handle==source.Parts[1].B?right:left)-delta).Length<1e-8,
+                "linked handle positions");
+            Check(!result.Pixels.SequenceEqual(joined.Pixels) && result.ErrorBound<=.05,"handle deforms photo");
+            for (int j=0;j<parts.Length;j++)
+            for (int k=0;k<=100;k++)
+            {
+                double t=k/100.0;
+                Check((result.Map.Forward(source.Parts[j].At(t))-parts[j].At(t)).Length<=.05,"handle correspondence");
+            }
+            Press(window.Undo);
+            Check(window.Canvas.State==joined,"undo handle");
+        }
+
+        var bend=source.MoveLinked(new(1,1),new(0,480*scale));
+        window.Request(bend);
+        Drain(rejected:true);
+        Check(window.Canvas.State==joined && window.Status.Text.Contains("Allow larger bends"),"offer retry");
+        window.LargerBends.IsChecked=true;
+        Drain();
+        var approximate=window.Canvas.State!;
+        Check(approximate.Approximate && approximate.ErrorBound<=approximate.PreviewLimit &&
+              approximate.Features[0].Path==bend && !approximate.Pixels.SequenceEqual(joined.Pixels) &&
+              window.Accuracy.Text.Contains("Approximate"),"approximate preview");
+        for (int j=0;j<bend.Parts.Length;j++)
+        for (int k=0;k<=1000;k++)
+        {
+            double t=k/1000.0;
+            var error=approximate.Map.Forward(source.Parts[j].At(t))-bend.Parts[j].At(t);
+            Check(error.Length<=approximate.ErrorBound,"continuous preview bound");
+        }
+        var extra=approximate.Bind(new([Cubic.Line(new(200,800),new(1100,830))]));
+        Check(extra.Approximate && extra.Map==approximate.Map && extra.Pixels.SequenceEqual(approximate.Pixels),
+            "bind preserves approximate frame");
+        Reject(()=>extra.Edit(0,bend),"strict bind restoration");
+        window.LargerBends.IsChecked=false;
+        window.Request(bend);
+        Drain(rejected:true);
+        Check(window.Canvas.State==approximate && window.Accuracy.Text.Length>0,"strict retry retains label");
+        Press(window.Discard);
+        Press(window.Undo);
+        Check(window.Canvas.State==joined && window.Accuracy.Text=="","undo approximate preview");
+
+        window.SetPhoto(new(photo),original,"large.jpg");
+        window.AddAnchor(new(6,390));
+        window.AddAnchor(new(1528,420));
+        Press(window.Finish);
+        window.LargerBends.IsChecked=true;
+        Press(window.BindButton);
+        var edge=window.Canvas.State!.Features[0].Path;
+        Trace Translate(double y)=>edge.Transform(p=>p+new Point(0,y));
+        window.Request(Translate(10));
+        Drain(rejected:true);
+        Check(window.Status.Text.Contains("folds"),"fixed edge fold");
+        Press(window.Discard);
+        Press(window.Undo);
+        Check(window.MoveEdges.IsEnabled,"edge choice after undo");
+        window.MoveEdges.IsChecked=true;
+        Press(window.BindButton);
+        Check(!window.MoveEdges.IsEnabled && window.Canvas.Preview==original,"moving edge bind");
+        window.Request(Translate(320));
+        Drain();
+        var shifted=window.Canvas.State!;
+        Check(shifted.MovingEdges && !shifted.Pixels.SequenceEqual(photo.Original),"large edge move");
+        for (int k=0;k<=1000;k++)
+        {
+            var p=edge.Parts[0].At(k/1000.0);
+            Check((shifted.Map.Forward(p)-p-new Point(0,320)).Length<=shifted.PreviewLimit,"edge target");
+        }
+        Check(shifted.Map.Inverse(new(750,1)).Y<0,"exposed original edge");
+        Reject(()=>shifted.Bind(new([Cubic.Line(new(690,1),new(790,1))])),"extended pixels");
+        var added=shifted.Bind(new([Cubic.Line(new(500,800),new(900,800))]));
+        Check(added.Map==shifted.Map && added.Pixels.SequenceEqual(shifted.Pixels),"moving edge preview bind");
+        Press(window.Undo);
+        Check(window.Canvas.Preview==original && window.Canvas.State!.MovingEdges,"edge undo");
+        window.Request(Translate(320));
+        Drain();
+        shifted=window.Canvas.State!;
+        var image=window.Canvas.Preview;
+        Press(window.Draw);
+        window.AddAnchor(new(500,800));
+        window.AddAnchor(new(900,800));
+        Press(window.Finish);
+        Press(window.Guard);
+        Check(window.Canvas.Preview==image && window.Canvas.State!.Features[1].Protected &&
+              !window.Directions.IsEnabled && !window.MoveEdges.IsEnabled,"protect after moving edges");
+        Press(window.Undo);
+        Check(window.Canvas.State==shifted && window.Guard.IsEnabled,"undo preview protection");
+        Press(window.Guard);
+        window.List.SelectedIndex=0;
+        window.Request(Translate(318));
+        Drain();
+        var revised=window.Canvas.State!;
+        Check((revised.Map.Forward(shifted.Map.Inverse(new(700,800)))-new Point(700,800)).Length<1e-7,"padded protection");
+        Press(window.Undo);
+        Check(window.Canvas.Preview==image && window.Canvas.State!.MovingEdges,"edge undo");
         window.Close();
     }
 }

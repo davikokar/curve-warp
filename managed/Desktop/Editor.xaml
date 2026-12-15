@@ -33,13 +33,15 @@
    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
     <Button Content="Fit" Click="Fit" ToolTip="Fit to window (F)"/>
     <Button Content="100%" Click="Actual" ToolTip="One original image pixel per display pixel. Preview detail may be reduced."/>
-    <Button Content="Overlays" Click="Toggle" ToolTip="Ctrl+H"/>
-    <Button Content="Hold for original" ToolTip="Hold O" PreviewMouseLeftButtonDown="Compare" PreviewMouseLeftButtonUp="Compare" LostMouseCapture="EndCompare"/>
+    <Button x:Name="Overlays" Content="Overlays on" Width="110" Click="Toggle" ToolTip="Show or hide curves and controls without changing the correction (Ctrl+H)"/>
+    <Button x:Name="OriginalButton" Content="Hold to see original" Width="155" ToolTip="Hold here or hold O to see the uncorrected photo without curves. Release to return to the preview." PreviewMouseLeftButtonDown="Compare" PreviewMouseLeftButtonUp="Compare" LostMouseCapture="EndCompare"/>
    </StackPanel>
+   <TextBlock x:Name="ComparisonHint" Visibility="Collapsed" Margin="14,0" VerticalAlignment="Center" Foreground="Gold" TextTrimming="CharacterEllipsis"/>
    <TextBlock x:Name="Metadata" Margin="14,0" VerticalAlignment="Center" Foreground="#B8BEC6" TextTrimming="CharacterEllipsis"/>
   </DockPanel>
   <DockPanel DockPanel.Dock="Bottom" Margin="13,8">
    <TextBlock x:Name="Zoom" DockPanel.Dock="Right" Margin="12,0"/>
+   <TextBlock x:Name="Accuracy" DockPanel.Dock="Right" Foreground="Gold" Margin="8,0"/>
    <TextBlock x:Name="Status" TextWrapping="Wrap" Text="Open a local RGB8 photo to start. This preview editor never writes to the file."/>
   </DockPanel>
   <StackPanel DockPanel.Dock="Left" Margin="6">
@@ -59,11 +61,17 @@
      </UniformGrid>
     </StackPanel>
     <TextBlock Margin="4,15,4,10" Foreground="#B8BEC6" TextWrapping="Wrap"
-      Text="Wheel to zoom · Space-drag to pan&#10;Drag squares to move anchors. Drag circles to shape the curve. Shift links opposite handles.&#10;&#10;Protect before the first binding. Add more curves on the preview."/>
+      Text="Wheel to zoom · Space-drag to pan&#10;Drag squares to move anchors. Drag circles to shape the curve.&#10;&#10;Protect a feature where it is now. Drag a bound line to move it. Alt moves one handle. Shift mirrors."/>
    </StackPanel>
    <StackPanel DockPanel.Dock="Top">
     <Button x:Name="BindButton" Content="Bind curve" Background="#196A92" Click="Bind"/>
-    <Button x:Name="Guard" Content="Protect feature" Click="Protect"/>
+    <Button x:Name="Guard" Content="Protect feature" Click="Protect" ToolTip="Keep the traced feature at its current position during later corrections."/>
+    <CheckBox x:Name="LargerBends" Margin="5,9,0,0" Foreground="#ECEEF1" Content="Allow larger bends"
+      Checked="AllowBends" ToolTip="Allow up to half a preview pixel of error between sampled points on moving curves. Turning this off restores strict checks for future edits."/>
+    <TextBlock Margin="24,2,0,0" Foreground="#B8BEC6" Text="Up to 0.5 preview px error"/>
+    <CheckBox x:Name="MoveEdges" Margin="5,9,0,0" Foreground="#ECEEF1" Content="Let photo edges move"
+      ToolTip="Choose before binding the first moving curve. Exposed areas repeat the nearest edge pixels. The canvas size stays fixed."/>
+    <TextBlock Margin="24,2,0,0" Foreground="#B8BEC6" Text="Extends edge pixels"/>
     <TextBlock Text="Curves" Margin="4,16,0,7" FontWeight="SemiBold"/>
    </StackPanel>
    <ListBox x:Name="List" Background="#1E2022" Foreground="White" BorderThickness="0" SelectionChanged="SelectFeature" Margin="3"/>

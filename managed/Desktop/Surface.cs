@@ -21,6 +21,21 @@ public sealed class Surface : FrameworkElement
         return new(q.X,q.Y);
     }
 
+    private StreamGeometry Segment(CurveWarp.Geometry.Cubic c)
+    {
+        var shape=new StreamGeometry();
+        using var ctx=shape.Open();
+        ctx.BeginFigure(Screen(c.A),false,false);
+        ctx.BezierTo(Screen(c.B),Screen(c.C),Screen(c.D),true,false);
+        return shape;
+    }
+
+    internal bool HitsStroke(Trace trace,P screen)
+    {
+        var pen=new Pen(Brushes.Black,12);
+        return trace.Parts.Any(c=>Segment(c).StrokeContains(pen,new Point(screen.X,screen.Y)));
+    }
+
     protected override void OnRender(DrawingContext dc)
     {
         dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(21,22,24)),null,new Rect(RenderSize));
@@ -40,12 +55,7 @@ public sealed class Surface : FrameworkElement
             var line=new Pen(brush,1.7);
             foreach (var c in trace.Parts)
             {
-                var shape=new StreamGeometry();
-                using (var ctx=shape.Open())
-                {
-                    ctx.BeginFigure(Screen(c.A),false,false);
-                    ctx.BezierTo(Screen(c.B),Screen(c.C),Screen(c.D),true,false);
-                }
+                var shape=Segment(c);
                 dc.DrawGeometry(null,outline,shape);
                 dc.DrawGeometry(null,line,shape);
             }

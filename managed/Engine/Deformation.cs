@@ -93,6 +93,7 @@ public sealed class Mapping
     public int Width => grid.Width;
     public int Height => grid.Height;
     public double MinimumAreaRatio { get; } = double.PositiveInfinity;
+    public double MaximumAreaRatio { get; }
     public bool Identity { get; } = true;
 
     internal Mapping(Grid grid, double[] dx, double[] dy) : this(grid, i =>
@@ -122,6 +123,7 @@ public sealed class Mapping
             if (!double.IsFinite(ratio) || ratio <= 1e-6)
                 throw new ArithmeticException($"Foldover or collapse, area ratio {ratio}");
             MinimumAreaRatio = Math.Min(MinimumAreaRatio, ratio);
+            MaximumAreaRatio = Math.Max(MaximumAreaRatio, ratio);
             var u = source.B-source.A;
             var v = source.C-source.A;
             var du = dest.B-dest.A-u;
@@ -163,7 +165,83 @@ public sealed class Mapping
         return inverse.Value.Find(p);
     }
 
+    // Reject traces on extrapolated edge pixels. The spectral norm of an
+    // inverse 2D Jacobian is its forward norm divided by its determinant.
+    public void CheckInverseInset(Cubic trace,int inset,CancellationToken token)
+    {
+        double stretch=(1+DisplacementSlope)/MinimumAreaRatio;
+        void Check(Cubic part,int depth)
+        {
+            token.ThrowIfCancellationRequested();
+            var mid=part.At(.5);
+            var p=Inverse(mid);
+            double clearance=Math.Min(Math.Min(p.X,Width-p.X),Math.Min(p.Y,Height-p.Y))-inset;
+            if (clearance>=part.Radius(mid)*stretch) return;
+            if (clearance<0 || depth>=16)
+                throw new ArgumentException("Trace inside the original photo, away from extended edges.");
+            var (a,b)=part.Split();
+            Check(a,depth+1);
+            Check(b,depth+1);
+        }
+        Check(trace,0);
+    }
+
     private Triangle Destination(Face f) => new(vertices[f.A], vertices[f.B], vertices[f.C]);
+
+    // Three non-collinear stationary points determine an affine map. A curved
+    // arc inside a face therefore fixes its vertices. Use those well-conditioned
+    // equations directly instead of almost coincident samples on a short arc.
+    internal void PinCurvedTrace(Cubic curve,Dictionary<Point,Point> pins,CancellationToken token)
+    {
+        foreach (var f in grid.Faces())
+        {
+            token.ThrowIfCancellationRequested();
+            if (!Touches(Destination(f),curve,0)) continue;
+            pins[grid.Vertex(f.A)]=vertices[f.A];
+            pins[grid.Vertex(f.B)]=vertices[f.B];
+            pins[grid.Vertex(f.C)]=vertices[f.C];
+        }
+
+        static bool Touches(Triangle face,Cubic c,int depth)
+        {
+            var (a,b)=face.Coordinates(c.A);
+            var (d,e)=face.Coordinates(c.B);
+            var (g,h)=face.Coordinates(c.C);
+            var (j,k)=face.Coordinates(c.D);
+            if ((a<0 && d<0 && g<0 && j<0) || (b<0 && e<0 && h<0 && k<0) ||
+                (a+b>1 && d+e>1 && g+h>1 && j+k>1)) return false;
+            if (depth>=20 || (a>=0 && b>=0 && a+b<=1) || (j>=0 && k>=0 && j+k<=1)) return true;
+            var (left,right)=c.Split();
+            return Touches(face,left,depth+1) || Touches(face,right,depth+1);
+        }
+    }
+
+    internal List<Point> ChordCuts(Point start,Point end,CancellationToken token)
+    {
+        var cuts=new List<Point>{start,end};
+        var chord=end-start;
+        foreach (var f in grid.Faces())
+        {
+            token.ThrowIfCancellationRequested();
+            Crossings(f.A,f.B);
+            Crossings(f.B,f.C);
+            Crossings(f.C,f.A);
+        }
+        return cuts;
+
+        void Crossings(int first,int second)
+        {
+            // Each interior edge occurs twice in opposite directions.
+            if (first>=second) return;
+            var a=vertices[first];
+            var edge=vertices[second]-a;
+            double before=Point.Cross(edge,start-a), after=Point.Cross(edge,end-a);
+            if (before*after>=0) return;
+            double u=Point.Cross(chord,a-start)/(after-before);
+            if (u>=-1e-12 && u<=1+1e-12)
+                cuts.Add(u<=1e-12 ? a : u>=1-1e-12 ? vertices[second] : a+edge*u);
+        }
+    }
 
     internal IEnumerable<(Triangle Source, Triangle Destination)> Triangles()
     {

@@ -51,7 +51,7 @@ Each command produces a revision. Pointer-down begins a transaction, drag events
 
 Binding in preview coordinates uses the accepted inverse mapping. Reject untraceable regions rather than selecting an arbitrary source. Edit Source shows original pixels, preserves the requested target and validates before accepting. A changed source or correspondence invalidates affected equations.
 
-The [headless binding session](binding-history.md) captures source correspondence and initial targets against the accepted map without replacing it. Each edit solves all active targets in one original-coordinate domain. The session retains immutable bind maps for correspondence and exact restoration of the latest bind state. The renderer inverts only the current map and samples the original once. Protection is fixed at session creation in this experiment.
+The [headless binding session](binding-history.md) captures source correspondence and initial targets against the accepted map without replacing it. Each edit solves all active targets in one original-coordinate domain. The session retains immutable bind maps for correspondence and exact restoration of the latest bind state. The renderer inverts only the current map and samples the original once. Initial protection defines the mesh. The [editor](editor.md) also accepts read-only protection on the current preview. It captures original correspondence and fixed destinations without changing the mesh, energy or accepted frame.
 
 ## 4. Native interaction protocol
 

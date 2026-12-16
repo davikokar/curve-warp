@@ -65,11 +65,11 @@ The dispatcher owns the published and requested history positions. A move reques
 
 [Curve commands](../managed/Desktop/CurveCommands.cs) send immutable changes to the same revision queue as target drags. Select by the current feature index. Removing a binding removes the matching feature and engine entry together. Unbind also returns the target to the single-trace editor. Visibility is independent of constraint participation. Source display is a view setting. A command publishes its accepted session, raster and selection together. Failed or superseded commands create no history entry.
 
-The editing session holds an editable target and a separate source display trace per feature. Source evaluation continues to use the immutable engine binding. [Anchor types and parameter knots](../managed/Editing/Trace.cs) travel with the edited trace through history. A future session format must save those knots and the captured correspondence needed for exact evaluation. Row numbers are local indices and must not become persistent IDs.
+The editing session holds an editable target and a separate source display trace per feature. Source evaluation continues to use the immutable engine binding. [Anchor types and parameter knots](../managed/Editing/Trace.cs) travel with the edited trace through history and session files. Each capture has a stable ID independent of its current row.
 
 ### Influence and standalone output · v0.5-M3
 
-The editing session stores a nullable original-pixel radius per moving feature. Null selects Full. A radius change forks the engine, recomputes all active targets on the existing mesh, and publishes one validated revision through the preview queue. Checkpoints retain the settings and accepted mapping. The disposable constrained factor owns the influence plan. A future session format must restore radii together with target correspondence.
+The editing session stores a nullable original-pixel radius per moving feature. Null selects Full. A radius change forks the engine, recomputes all active targets on the existing mesh, and publishes one validated revision through the preview queue. Checkpoints retain the settings and accepted mapping. The disposable constrained factor owns the influence plan. Session files preserve radius changes in capture order.
 
 Two-point placement is provisional view state. Committing the projection uses the normal target transaction. The deformation grid samples the accepted forward map and never enters the raster. Standalone Apply preview encodes a strict accepted preview to a sibling temporary file and publishes by move without replacement. Session cancellation releases editor state. Neither operation invokes a host callback or implements the final Apply protocol below.
 
@@ -124,9 +124,17 @@ Use the declared host sample maximum. Confirm the expected 0–32768 range with 
 
 ## 7. Persistence, recovery and privacy
 
-Proposed archive entries are manifest.json, curves.json and masks/<id>.bin. Version the schema independently from the application. Store source dimensions, orientation, profile identity and local fingerprint. Presets may omit source binding and masks. Do not embed original photographs by default.
+### Standalone session files · v0.5-M4
 
-Limit entry counts, sizes and expansion. Validate finite coordinates, references and supported schema before replacing state. Reject unsafe paths and duplicate IDs. Save to a sibling temporary file, validate and replace atomically where supported. Recovery checkpoints preserve the last valid state. Never log image bytes. Keep operation offline.
+[SessionFile](../managed/Editing/SessionFile.cs) owns version 1 of the offline `.curvewarp` ZIP format (FR-SESSION-001–007, AC-014/025). [Desktop commands](../managed/Desktop/SessionFiles.cs) own file selection, replacement confirmation and background cancellation.
+
+- `manifest.json` records schema version, original basename, original and preview dimensions, error bound and SHA-256 checksums of the original encoded bytes, configuration, rebuilt features and RGB8 preview. Synthetic fixtures without encoded files use original raster bytes. Checksums detect discrepancies but do not authenticate the author. The basename is only a picker hint. The user must locate the original if the open photo does not match.
+- `curves.json` records cubic geometry in original pixels, parameter knots, tangent modes, protection, influence, hidden IDs, selection, unbound work and display flags. A curve captured on a corrected preview depends on the inverse map at that point. The source display trace alone cannot reproduce it. Immutable geometry records rebuild each capture through the ordinary solver. Capture IDs are one-based record positions. Consecutive absolute targets for the same curve collapse into one. Undo checkpoints share the record list so branching saves the current correction.
+- Earlier geometry, including deleted curves, may remain in the file while other curves exist. Removing the last feature clears the records. The file excludes photo pixels, full paths, meshes, factors, Undo/Redo stacks and viewport position. Reopening starts a fresh history. The strict reconstruction checks can reject files across changes to the solver, decoder or serialization. Cross-version migration remains open.
+
+For NFR-SEC-009/010 the reader accepts exactly two entries in memory and extracts no paths. Limits are 4 KiB for the manifest, 8 MiB for configuration, 8 MiB plus 64 KiB for the archive, JSON depth 20, 512 geometry records, 64 simultaneous curves, 1,024 parts per stored trace and 16,384 stored parts overall. It checks finite values, coordinate bounds, continuity, knots, IDs and references. Unknown fields, duplicate keys and unsupported versions fail before reconstruction. Imported data can only describe the fixed set of geometry changes.
+
+Save flushes a new sibling temporary file, reads it back and rebuilds the correction before moving it into place with replacement only when requested. Atomic replacement depends on the filesystem. Open constructs a separate candidate and checks the error bound and both reconstructed hashes before publishing on the dispatcher. Cancellation is cooperative between operations and inside cancellable solves. Longer capture sequences increase save and open time. Recovery checkpoints, presets, masks and explicit orientation and profile handling remain future work.
 
 ## 8. Integration acceptance
 

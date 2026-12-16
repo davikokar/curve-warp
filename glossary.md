@@ -52,6 +52,8 @@ Use these terms in the [PRD](docs/prd.md), user interface, code and tests. A can
 | Term | Meaning |
 |---|---|
 | Unbound Curve | Editable trace with no deformation contribution. |
+| Session File | A versioned `.curvewarp` archive of editable correction geometry and editor settings for one original photograph. |
+| Photo Fingerprint | SHA-256 of the original file bytes used to match a session to its photograph even after a move or rename. |
 | Bind Curve | Capture the source correspondence and establish an editable target without a visible jump. |
 | Bound Curve | Curve associated with the image through binding. |
 | Binding State | Whether the source and target relationship exists. |

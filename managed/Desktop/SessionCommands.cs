@@ -16,7 +16,7 @@ public partial class Editor
 
     private void UpdateTools(bool idle)
     {
-        GridButton.IsEnabled=State!=null && !Canvas.Compare;
+        GridButton.IsEnabled=!loading && State!=null && !Canvas.Compare;
         GridButton.Background=Canvas.ShowGrid?Brushes.SteelBlue:Brushes.DimGray;
         TwoPoints.Content=Canvas.References==null ? "Two references…" : "Straighten through points";
         TwoPoints.IsEnabled=idle && (Directions.IsEnabled || Canvas.References!=null);
@@ -141,6 +141,8 @@ public partial class Editor
         Canvas.Preview=Canvas.Original=null;
         Canvas.ShowSources=Canvas.ShowGrid=Canvas.Hidden=Canvas.Invalid=drawing=false;
         Metadata.Text="";
+        photoName="";
+        Title="Curve Warp";
         Refresh("Session cancelled. The original file is unchanged.");
     }
 

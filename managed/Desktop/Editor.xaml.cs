@@ -35,7 +35,7 @@ public partial class Editor : Window
     {
         InitializeComponent();
         RenderOptions.SetBitmapScalingMode(Canvas,BitmapScalingMode.HighQuality);
-        Closed+=(_,_)=>queue.Cancel();
+        Closed+=(_,_)=>{ queue.Cancel(); sessionWork?.Cancel(); };
         Refresh();
     }
 
@@ -43,9 +43,11 @@ public partial class Editor : Window
     {
         bool idle=!loading && !busy && drag==null && pan==null && !Canvas.Compare && referenceDrag<0;
         bool ready=idle && State!=null && Canvas.References==null;
+        OpenPhoto.IsEnabled=OpenSession.IsEnabled=idle;
+        SaveSession.IsEnabled=ready && !Canvas.Invalid && (Canvas.Draft==null || Canvas.Selected<0);
         Draw.IsEnabled=ready && Canvas.First==null && Canvas.Draft==null && !drawing;
         Finish.IsEnabled=ready && drawing && Canvas.Draft!=null;
-        Discard.IsEnabled=!loading && (busy || drawing || Canvas.Draft!=null || drag!=null || Canvas.References!=null);
+        Discard.IsEnabled=sessionWork!=null || !loading && (busy || drawing || Canvas.Draft!=null || drag!=null || Canvas.References!=null);
         bool navigate=State!=null && !loading && drag==null && pan==null && !Canvas.Compare && Canvas.References==null;
         Undo.IsEnabled=navigate && (Navigation.CanUndo || busy && !restoring);
         Redo.IsEnabled=navigate && Navigation.CanRedo;
@@ -59,17 +61,17 @@ public partial class Editor : Window
         ResetButton.IsEnabled=Directions.IsEnabled;
         Guard.IsEnabled=BindButton.IsEnabled || Directions.IsEnabled;
         Guard.Content=Directions.IsEnabled?"Convert to protection":"Protect feature";
-        Sources.IsEnabled=State!=null && !Canvas.Compare;
+        Sources.IsEnabled=!loading && State!=null && !Canvas.Compare;
         Sources.Background=Canvas.ShowSources?Brushes.SteelBlue:Brushes.DimGray;
         Accuracy.Text=!Canvas.Compare && State is { Approximate:true } current
             ? $"Approximate · ≤ {Math.Ceiling(current.ErrorBound*100)/100:F2} original px":"";
         List.IsEnabled=ready && !drawing && Canvas.Draft==null;
         Canvas.Cursor=drawing?Cursors.Cross:drag is { Id:null }?Cursors.SizeAll:Cursors.Arrow;
         UpdateTools(idle);
-        Overlays.IsEnabled=State!=null && !Canvas.Compare && Canvas.References==null;
+        Overlays.IsEnabled=!loading && State!=null && !Canvas.Compare && Canvas.References==null;
         Overlays.Content=Canvas.Hidden?"Overlays off":"Overlays on";
         Overlays.Background=Canvas.Hidden?Brushes.DimGray:Brushes.SteelBlue;
-        OriginalButton.IsEnabled=State!=null;
+        OriginalButton.IsEnabled=!loading && State!=null;
         OriginalButton.Content=Canvas.Compare?"Showing original":"Hold to see original";
         Metadata.Visibility=Canvas.Compare?Visibility.Collapsed:Visibility.Visible;
         ComparisonHint.Visibility=Canvas.Compare?Visibility.Visible:Visibility.Collapsed;
@@ -108,6 +110,8 @@ public partial class Editor : Window
 
     internal void SetPhoto(Session session,BitmapSource original,string name)
     {
+        photoName=name;
+        Title="Curve Warp";
         queue.Cancel();
         history.Clear();
         anchors.Clear();
@@ -224,6 +228,12 @@ public partial class Editor : Window
 
     private void Cancel(object sender,RoutedEventArgs e)
     {
+        if (sessionWork!=null)
+        {
+            sessionWork.Cancel();
+            Refresh("Cancelling…");
+            return;
+        }
         if (Canvas.References!=null)
         {
             Canvas.References=null;
@@ -569,7 +579,24 @@ public partial class Editor : Window
 
     private void KeyPressed(object sender,KeyEventArgs e)
     {
-        if (loading) return;
+        if (loading)
+        {
+            if (e.Key==Key.Escape && sessionWork!=null) { Cancel(sender,e); e.Handled=true; }
+            return;
+        }
+        bool ctrl=Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
+        if (ctrl && e.Key==Key.S && SaveSession.IsEnabled)
+        {
+            e.Handled=true;
+            if (!e.IsRepeat) StoreSession(sender,e);
+            return;
+        }
+        if (ctrl && e.Key==Key.O && Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) && OpenSession.IsEnabled)
+        {
+            e.Handled=true;
+            if (!e.IsRepeat) LoadSession(sender,e);
+            return;
+        }
         if (Radius.IsKeyboardFocusWithin)
         {
             if (e.Key==Key.Enter) CommitRadius(sender,e);
@@ -578,7 +605,6 @@ public partial class Editor : Window
             e.Handled=true;
             return;
         }
-        bool ctrl=Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
         if (ctrl && HistoryKey(e.Key))
         {
             e.Handled=true;

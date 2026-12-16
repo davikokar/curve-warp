@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
+using System.Text.Json.Nodes;
 using System.Security.Cryptography;
 using Key=System.Windows.Input.Key;
 using System.Windows.Threading;
@@ -404,6 +406,99 @@ static class Program
         Console.WriteLine("Curve management checks passed.");
     }
 
+    static void SessionFiles(string directory)
+    {
+        var pixels=new byte[321*240*3];
+        new Random(187).NextBytes(pixels);
+        var photo=new Photo(641,479,321,240,pixels);
+        Trace Line(double y)=>new([Cubic.Line(new(65,y),new(565,y))]);
+        var state=new Session(photo).Bind(Line(390),true).Bind(Line(125)).Edit(1,Line(128))
+            .Edit(1,Line(129)).Edit(1,Line(130)).Bind(Line(310)).Bind(Line(235),true)
+            .Delete(0).Insert(0,0,.37);
+        state=state.Edit(0,state.Features[0].Path.ConvertJoin(1,Tangent.Corner))
+            .SetRadius(0,170).ToggleVisibility(2);
+        var path=Path.Combine(directory,"geometry.curvewarp");
+        var draft=Line(410).Insert(0,.32);
+        var doc=new SessionDocument(state,-1,draft,draft.Parts[0].A,Grid:true,Sources:true);
+        var watch=Stopwatch.StartNew();
+        SessionFile.Save(path,@"private\photo.jpg",doc);
+        double save=watch.Elapsed.TotalMilliseconds;
+        watch.Restart();
+        var archive=SessionFile.Open(path);
+        var opened=archive.Restore(photo);
+        var result=opened.State;
+        Console.WriteLine($"Session {new FileInfo(path).Length} bytes, save and verify {save:F1} ms, reopen {watch.Elapsed.TotalMilliseconds:F1} ms");
+        Check(archive.OriginalName=="photo.jpg" && result.Pixels.SequenceEqual(state.Pixels) &&
+            EditHistory.Same(opened.Draft,draft) && opened.Grid && opened.Sources,"document round trip");
+        for (int i=0;i<state.Features.Length;i++)
+        {
+            var a=state.Features[i];
+            var b=result.Features[i];
+            Check(a.Id==b.Id && a.Visible==b.Visible && a.Protected==b.Protected && a.Radius==b.Radius &&
+                EditHistory.Same(a.Path,b.Path) && EditHistory.Same(a.SourcePath,b.SourcePath),"session feature");
+            for (int k=0;k<a.Path.Parts.Length;k++)
+            for (int j=0;j<=1000;j++)
+                Check(state.Source(i,k,j/1000.0)==result.Source(i,k,j/1000.0),"restored correspondence");
+        }
+        var edit=state.Features[0].Path.Transform(p=>p+new Point(0,1));
+        Check(state.Edit(0,edit).Pixels.SequenceEqual(result.Edit(0,edit).Pixels),"continue editing after load");
+        var converted=result.Reset(1).Protect(0);
+        SessionFile.Save(path,"photo.jpg",new(converted,1),replace:true);
+        var again=SessionFile.Open(path).Restore(photo);
+        Check(again.Selected==1 && again.State.Features[0].Protected &&
+            again.State.Pixels.SequenceEqual(converted.Pixels),"replace with conversion and reset");
+        var previous=File.ReadAllBytes(path);
+        void Invalid(Action action,string label)
+        {
+            try { action(); }
+            catch (InvalidDataException) { return; }
+            throw new Exception(label);
+        }
+        Invalid(()=>SessionFile.Save(path,"photo.jpg",new(state,200),replace:true),"invalid selection");
+        Invalid(()=>SessionFile.Save(path,"photo.jpg",new(state,Draft:draft),replace:true),"incomplete draft");
+        using var stop=new CancellationTokenSource();
+        stop.Cancel();
+        try { SessionFile.Save(path,"photo.jpg",doc,stop.Token,true); throw new Exception("cancelled save"); }
+        catch (OperationCanceledException) {}
+        Check(File.ReadAllBytes(path).SequenceEqual(previous),"previous valid archive preserved");
+        pixels[0]^=1;
+        Invalid(()=>archive.Restore(new Photo(641,479,321,240,pixels)),"wrong photo with same size");
+        Invalid(()=>archive.Restore(new Photo(640,479,321,240,photo.Original)),"wrong dimensions");
+        using var zip=ZipFile.OpenRead(path);
+        Check(zip.Entries.Count==2,"no embedded photo");
+        JsonNode Read(string name)
+        {
+            using var input=zip.GetEntry(name)!.Open();
+            return JsonNode.Parse(input)!;
+        }
+        void Corrupt(string label,Action<JsonNode,JsonNode> change,bool extra=false)
+        {
+            var header=Read("manifest.json");
+            var curves=Read("curves.json");
+            change(header,curves);
+            var bad=Path.Combine(directory,label+".curvewarp");
+            using (var output=ZipFile.Open(bad,ZipArchiveMode.Create))
+            {
+                var data=System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(curves);
+                header["DataHash"]=Convert.ToHexString(SHA256.HashData(data));
+                using (var entry=output.CreateEntry("manifest.json").Open())
+                    System.Text.Json.JsonSerializer.Serialize(entry,header);
+                using (var entry=output.CreateEntry("curves.json").Open()) entry.Write(data);
+                if (extra) output.CreateEntry("../unexpected");
+            }
+            Invalid(()=>SessionFile.Open(bad).Restore(photo),label);
+        }
+        Corrupt("future",(h,c)=>h["Version"]=77);
+        Corrupt("invalid-id",(h,c)=>c["Geometry"]![0]!["Id"]=7);
+        Corrupt("unsafe-entry",(h,c)=>{},true);
+        Corrupt("wrong-result",(h,c)=>h["PreviewHash"]=new string('0',64));
+        Corrupt("unknown",(h,c)=>c["Instruction"]="unexpected");
+        Corrupt("bad-number",(h,c)=>c["Geometry"]![0]!["Trace"]!["Parts"]![0]!["A"]!["X"]="NaN");
+        Corrupt("missing-coordinate",(h,c)=>c["Geometry"]![0]!["Trace"]!["Parts"]![0]!["A"]!.AsObject().Remove("X"));
+        Corrupt("wrong-visibility",(h,c)=>c["Invisible"]=new JsonArray());
+        Console.WriteLine("Session archive checks passed.");
+    }
+
     static void History()
     {
         var history=new EditHistory();
@@ -461,6 +556,7 @@ static class Program
     static void Main(string[] args)
     {
         if (args is ["--bends"]) { BendTrial(); return; }
+        if (args.Length>0) SessionFiles(Path.GetDirectoryName(args[1])!);
         Controls();
         Queue();
         Influence();
@@ -505,6 +601,13 @@ static class Program
             Check(button.IsEnabled,"disabled "+button.Content);
             button.RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
             Drain();
+        }
+        void AwaitFile(Task task)
+        {
+            var frame=new DispatcherFrame();
+            task.ContinueWith(_=>window.Dispatcher.BeginInvoke(()=>frame.Continue=false));
+            Dispatcher.PushFrame(frame);
+            task.GetAwaiter().GetResult();
         }
         void BindBow()
         {
@@ -688,6 +791,11 @@ static class Program
               approximate.Features[0].Path==bend && !approximate.Pixels.SequenceEqual(joined.Pixels) &&
               window.Accuracy.Text.Contains("Approximate"),"approximate preview");
         Check(!window.ApplyPreview.IsEnabled,"approximate export blocked");
+        var approxPath=Path.ChangeExtension(output,"bend.curvewarp");
+        AwaitFile(window.SaveSessionFile(approxPath));
+        var reopened=SessionFile.Open(approxPath).Restore(photo);
+        Check(reopened.State.Approximate && reopened.State.Pixels.SequenceEqual(approximate.Pixels),
+            "approximate session");
         for (int j=0;j<bend.Parts.Length;j++)
         for (int k=0;k<=1000;k++)
         {
@@ -915,6 +1023,41 @@ static class Program
         Check(window.Canvas.State!.Features.IsEmpty && window.Canvas.Preview==original,"reset all");
         Press(window.Undo);
         Check(window.Canvas.State==local && window.Radius.Text=="240","undo reset all");
+        var sessionPath=Path.ChangeExtension(output,"curvewarp");
+        AwaitFile(window.SaveSessionFile(sessionPath));
+        Check(File.Exists(sessionPath),window.Status.Text);
+        var inFlight=window.OpenSessionFile(sessionPath,_=>null);
+        Check(window.Discard.IsEnabled && !window.SaveSession.IsEnabled,"busy while loading");
+        window.Discard.RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
+        AwaitFile(inFlight);
+        Check(window.Canvas.State==local && window.Undo.IsEnabled,"cancel open preserves live state");
+        AwaitFile(window.OpenSessionFile(Path.Combine(Path.GetDirectoryName(output)!,"future.curvewarp"),_=>null));
+        Check(window.Canvas.State==local && window.Undo.IsEnabled,"bad file preserves live session");
+        AwaitFile(window.OpenSessionFile(sessionPath,_=>throw new Exception("already open")));
+        Check(window.Canvas.State!=local && window.Canvas.State!.Pixels.SequenceEqual(local.Pixels) &&
+            !window.Undo.IsEnabled && !window.Redo.IsEnabled && window.Canvas.ShowGrid &&
+            window.Canvas.Selected==0 && window.Radius.Text=="240","reopen on current photo");
+        Press(window.FullRadius);
+        Press(window.Undo);
+        Check(window.Canvas.State!.Pixels.SequenceEqual(local.Pixels),"new history after reopen");
+        window.ClearSession();
+        AwaitFile(window.OpenSessionFile(sessionPath,_=>Path.Combine(Path.GetDirectoryName(output)!,"input.png")));
+        Check(window.Canvas.State==null && window.Status.Text.Contains("does not match"),"incompatible photo warning");
+        AwaitFile(window.OpenSessionFile(sessionPath,_=>Path.Combine(Path.GetDirectoryName(output)!,"large.jpg")));
+        Check(window.Canvas.State!=null && window.Canvas.State.Pixels.SequenceEqual(local.Pixels),window.Status.Text);
+        Press(window.Draw);
+        window.AddAnchor(new(120,510));
+        window.AddAnchor(new(830,520));
+        var unfinished=Path.ChangeExtension(output,"unfinished.curvewarp");
+        AwaitFile(window.SaveSessionFile(unfinished));
+        window.ClearSession();
+        AwaitFile(window.OpenSessionFile(unfinished,_=>Path.Combine(Path.GetDirectoryName(output)!,"large.jpg")));
+        Check(window.Finish.IsEnabled && window.Canvas.Draft!.Parts.Length==1,"resume drawing");
+        window.AddAnchor(new(950,540));
+        Press(window.Finish);
+        Press(window.BindButton);
+        Check(window.Canvas.State!.Features.Length==2 && window.Canvas.State.Pixels.SequenceEqual(local.Pixels),
+            "finish resumed trace without jump");
         window.ClearSession();
         Check(window.Canvas.State==null && !window.Undo.IsEnabled && !window.ApplyPreview.IsEnabled &&
             !window.GridButton.IsEnabled,"cancel session");

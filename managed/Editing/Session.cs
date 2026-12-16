@@ -20,7 +20,15 @@ public sealed class Photo(int width,int height,int rasterWidth,int rasterHeight,
         Renderer.RenderPreview(map,original,RasterWidth,RasterHeight,token:token);
 }
 
-public sealed record Feature(Trace Path,bool Protected,Trace SourcePath,bool Visible=true,double? Radius=null);
+public sealed record Feature(Trace Path,bool Protected,Trace SourcePath,bool Visible=true,double? Radius=null)
+{
+    public int Id { get; internal init; }
+}
+
+// Structural changes can depend on an earlier accepted map. Retain only
+// geometry, never a chain of live solver sessions, previews or input events.
+internal enum Change { Binding, Protection, Target, Modes, Split, Reset, Radius, Conversion, Removal }
+internal sealed record GeometryChange(Change Kind,int Id,Trace? Trace=null,double? Value=null,int? Part=null);
 
 // Snapshots share read-only pixels and maps. Forked solves must run serially.
 public sealed class Session
@@ -29,6 +37,7 @@ public sealed class Session
     public ImmutableArray<Feature> Features { get; }
     private readonly BezierSession engine;
     private readonly byte[]? pixels;
+    internal ImmutableList<GeometryChange> Geometry { get; private init; }=[];
     public ReadOnlySpan<byte> Pixels => pixels==null ? Photo.Original : pixels;
     public Mapping Map => engine.Current;
     public Point Source(int id,int part,double t)
@@ -60,8 +69,22 @@ public sealed class Session
         return new(p.Width,p.Height,step,guards.Select(f=>f.Path.Parts.ToArray()).ToArray());
     }
 
-    private Session(Photo photo,ImmutableArray<Feature> features,BezierSession state,byte[]? rendered)
-        => (Photo,Features,engine,pixels)=(photo,features,state,rendered);
+    private Session(Photo photo,ImmutableArray<Feature> features,BezierSession state,byte[]? rendered,
+        ImmutableList<GeometryChange>? geometry=null)
+    {
+        (Photo,Features,engine,pixels)=(photo,features,state,rendered);
+        Geometry=geometry ?? [];
+    }
+
+    private ImmutableList<GeometryChange> Append(GeometryChange change)
+    {
+        // Absolute target updates have the same frozen sources and equations
+        // until a different operation intervenes. Keep just the final request.
+        if (change.Kind==Change.Target && Geometry.Count>0 &&
+            Geometry[^1].Kind==Change.Target && Geometry[^1].Id==change.Id)
+            return Geometry.SetItem(Geometry.Count-1,change);
+        return Geometry.Add(change);
+    }
 
     // One checkpoint per accepted session. Keep the exact validated map and
     // frozen correspondences, without retaining rendered pixels or a factor.
@@ -73,11 +96,13 @@ public sealed class Session
         private readonly Photo photo;
         private readonly ImmutableArray<Feature> features;
         private readonly BezierSession saved;
+        private readonly ImmutableList<GeometryChange> geometry;
 
         internal Checkpoint(Session state)
         {
             photo=state.Photo;
             features=state.Features;
+            geometry=state.Geometry;
             saved=state.engine.Fork(retainFactor:false);
         }
 
@@ -89,7 +114,7 @@ public sealed class Session
             if (current.checkpoint==this) return current;
             var output=Map.Identity ? null : Map==current.Map ? current.pixels : photo.Render(Map,token);
             token.ThrowIfCancellationRequested();
-            return new Session(photo,features,saved,output) { checkpoint=this };
+            return new Session(photo,features,saved,output,geometry) { checkpoint=this };
         }
     }
 
@@ -97,14 +122,16 @@ public sealed class Session
     {
         token.ThrowIfCancellationRequested();
         if (!path.Knots.IsEmpty) path=path with { Knots=[] };
-        var next=Features.Add(new(path,protect,SourceTrace(path,token)));
+        int id=Geometry.Count+1;
+        var next=Features.Add(new Feature(path,protect,SourceTrace(path,token)){Id=id});
+        var geometry=Append(new(protect?Change.Protection:Change.Binding,id,path));
         if (protect && engine.InitialOnly)
-            return new(Photo,next,Create(Photo,next),pixels);
+            return new(Photo,next,Create(Photo,next),pixels,geometry);
         var candidate=engine.Fork();
         var parts=path.Parts.ToArray();
         if (protect) candidate.ProtectPreview(parts,token);
         else candidate.Bind(parts,token:token);
-        return new(Photo,next,candidate,pixels);
+        return new(Photo,next,candidate,pixels,geometry);
     }
 
     public Session Edit(int id,Trace path,CancellationToken token=default,bool allowApproximation=true)
@@ -114,7 +141,14 @@ public sealed class Session
         if (allowApproximation && feature.Path.Parts.AsSpan().SequenceEqual(path.Parts.AsSpan()) &&
             feature.Path.Knots.AsSpan().SequenceEqual(path.Knots.AsSpan()))
             return EditHistory.Same(feature.Path,path) ? this :
-                new(Photo,Features.SetItem(id,feature with { Path=path }),engine,pixels);
+                new(Photo,Features.SetItem(id,feature with { Path=path }),engine,pixels,
+                    Append(new(Change.Modes,feature.Id,path)));
+        return SetTarget(id,path,allowApproximation,token);
+    }
+
+    internal Session SetTarget(int id,Trace path,bool allowApproximation,CancellationToken token)
+    {
+        var feature=Movable(id);
         if (path.Parts.Length<feature.Path.Parts.Length &&
             (path.Knot(0)!=0 || path.Knot(path.Parts.Length)!=feature.Path.Knot(feature.Path.Parts.Length)))
             throw new ArgumentException("Unbind before trimming an endpoint.");
@@ -122,7 +156,7 @@ public sealed class Session
         var target=path.Parts.ToArray();
         candidate.SetPreviewTarget(id,target,allowApproximation?PreviewLimit:.05,token,
             path.Knots.IsEmpty ? null : path.Knots.ToArray());
-        return Publish(candidate,Features.SetItem(id,feature with { Path=path }),token);
+        return Publish(candidate,Features.SetItem(id,feature with { Path=path }),new(Change.Target,feature.Id,path),token);
     }
 
     private Feature Movable(int id)
@@ -132,22 +166,23 @@ public sealed class Session
         return f;
     }
 
-    private Session Publish(BezierSession candidate,ImmutableArray<Feature> features,CancellationToken token)
+    private Session Publish(BezierSession candidate,ImmutableArray<Feature> features,GeometryChange change,CancellationToken token)
     {
         var map=candidate.Current;
         var output=map.Identity ? null : map==Map ? pixels : Photo.Render(map,token);
         token.ThrowIfCancellationRequested();
-        return new(Photo,features,candidate,output);
+        return new(Photo,features,candidate,output,Append(change));
     }
 
     public Session ToggleVisibility(int id) => new(Photo,Features.SetItem(id,
-        Features[id] with { Visible=!Features[id].Visible }),engine,pixels);
+        Features[id] with { Visible=!Features[id].Visible }),engine,pixels,Geometry);
 
     public Session Insert(int id,int part,double t)
     {
         var f=Movable(id);
         // Pure reparameterization. Keep the exact current map and rows.
-        return new(Photo,Features.SetItem(id,f with { Path=f.Path.Insert(part,t) }),engine,pixels);
+        return new(Photo,Features.SetItem(id,f with { Path=f.Path.Insert(part,t) }),engine,pixels,
+            Append(new(Change.Split,f.Id,Value:t,Part:part)));
     }
 
     public Session Reset(int id,CancellationToken token=default)
@@ -157,7 +192,7 @@ public sealed class Session
         if (f.Path==f.SourcePath) return this;
         var next=engine.Fork();
         next.ResetTarget(id,PreviewLimit,token);
-        return Publish(next,Features.SetItem(id,f with { Path=f.SourcePath }),token);
+        return Publish(next,Features.SetItem(id,f with { Path=f.SourcePath }),new(Change.Reset,f.Id),token);
     }
 
     public Session SetRadius(int id,double? radius,CancellationToken token=default)
@@ -166,7 +201,7 @@ public sealed class Session
         var f=Movable(id);
         if (f.Radius==radius) return this;
         var next=engine.WithRadius(id,radius,PreviewLimit,token);
-        return Publish(next,Features.SetItem(id,f with { Radius=radius }),token);
+        return Publish(next,Features.SetItem(id,f with { Radius=radius }),new(Change.Radius,f.Id,Value:radius),token);
     }
 
     public Session Delete(int id,CancellationToken token=default)
@@ -175,8 +210,9 @@ public sealed class Session
         if (!Features[id].Visible) throw new ArgumentException("Show this curve first.");
         var remaining=Features.RemoveAt(id);
         if (remaining.IsEmpty) return new(Photo);
-        if (engine.InitialOnly) return new(Photo,remaining,Create(Photo,remaining),null);
-        return Publish(engine.Without(id,PreviewLimit,token),remaining,token);
+        var change=new GeometryChange(Change.Removal,Features[id].Id);
+        if (engine.InitialOnly) return new(Photo,remaining,Create(Photo,remaining),null,Append(change));
+        return Publish(engine.Without(id,PreviewLimit,token),remaining,change,token);
     }
 
     public Session Protect(int id,CancellationToken token=default)
@@ -184,7 +220,8 @@ public sealed class Session
         var f=Movable(id);
         var path=f.Path with { Knots=[] };
         var next=engine.AsProtection(id,path.Parts.ToArray(),token);
-        return Publish(next,Features.SetItem(id,new(path,true,SourceTrace(path,token))),token);
+        return Publish(next,Features.SetItem(id,new Feature(path,true,SourceTrace(path,token)){Id=f.Id}),
+            new(Change.Conversion,f.Id),token);
     }
 
     // Editable display of a preview binding's inverse. The engine keeps

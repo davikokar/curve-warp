@@ -29,7 +29,22 @@ python benchmarks/editor_trial.py
 3. Choose **Protect feature** to keep the traced feature where it appears now. You can do this before or after deformation. Press P to start a new trace, finish it with Enter, then protect it. Green denotes a protected trace. Select a bound curve in the list to resume editing. Ctrl+Z immediately after protection returns to the editable trace.
 4. Choose **Bind curve**. The photograph stays unchanged. Drag the selected gold line between controls to translate the entire target. Drag squares or circles to reshape it, or use Best fit, Horizontal or Vertical. Press and hold the original comparison button or O to view the uncorrected photo without overlays. Release to return. Before the first correction only the overlays change. **Overlays on/off** (Ctrl+H) shows or hides the curves while preserving the correction. Draw and bind further curves on the accepted preview. Select earlier curves in the list.
 5. Larger bends are supported automatically. A gold **Approximate** label shows the continuous error bound in original pixels when a bend needs the wider preview tolerance.
-6. A rejected target appears red over the last accepted pixels. Adjust it or press Esc. Esc during a drag restores its starting frame. Use **Undo** (Ctrl+Z) and **Redo** (Ctrl+Y) to step through up to 50 completed operations. Undoing a binding returns to the editable trace. Opening another image or closing loses session state. The standalone editor can save a preview PNG. Photoshop integration remains separate.
+6. A rejected target appears red over the last accepted pixels. Adjust it or press Esc. Esc during a drag restores its starting frame. Use **Undo** (Ctrl+Z) and **Redo** (Ctrl+Y) to step through up to 50 completed operations. Undoing a binding returns to the editable trace. Save the session before switching photos or closing. Use **Apply preview…** for a PNG. Photoshop integration remains separate.
+
+### Save and reopen · v0.5-M4
+
+FR-SESSION-001–007, AC-014/025, NFR-SEC-009/010. Append `-p:BaseOutputPath=bin/Sessions/` to the Release build for the separate test executable at `managed/Desktop/bin/Sessions/Release/net9.0-windows/CurveWarp.Desktop.exe`.
+
+1. Choose **Save session…** (Ctrl+S) and pick a `.curvewarp` filename. Confirm replacement to update an existing file. You can save an unfinished trace or an accepted Approximate preview. Finish or cancel a drag or two-reference fit, resolve a rejected edit and commit or discard any pending radius first.
+2. Keep the original photo. The session contains its filename and fingerprint, with no folder path or image pixels. You can rename or move the photo. Re-encoding it or changing metadata changes the fingerprint. The [format notes](architecture.md#7-persistence-recovery-and-privacy) describe retained geometry, including earlier traces that may have been deleted.
+3. Choose **Open session…** (Ctrl+Shift+O). The editor reuses a matching open photo or asks you to locate the original. A different photograph, damaged file, unsupported version or failed preview check leaves your current work in place. Esc cancels the background operation.
+4. Check the selected curve, hidden rows, influence, protection, source overlays and grid. Continue an unfinished trace or edit a target. Reopening starts at Fit with fresh Undo and Redo stacks. There is no automatic save or crash recovery in M4.
+
+#### M4 verification
+
+On Windows x64 with SDK 9.0.321, the 641 × 479 synthetic case with a 321 × 240 RGB8 preview saved 1,011 bytes in 520.4 ms including verification and reopened in 354.3 ms in one run. Cost depends on the geometry needed to rebuild prior captures. The complete editor harness peaked at 922.9 MiB.
+
+`python benchmarks/editor_trial.py` checks exact preview bytes, 1,001 source positions per segment and the result of the same subsequent edit. Cases include binding and protection after deformation, deletion, curve splitting, modes, visibility, influence, reset, conversion, drafts and an approximate correction. WPF command checks exercise both photo selection paths, cancellation, continued drawing and fresh history. Negative cases include equal-size photo substitution, malformed data, unsafe entries, unsupported versions, altered results and preservation of the previous save on failure or cancellation. Native file dialogs and Photoshop are outside these automated checks.
 
 ### Influence and editor controls · v0.5-M3
 
@@ -97,7 +112,7 @@ FR-HIST-001/002/003/006, FR-DEF-028, NFR-PERF-012, NFR-MEM-001, AC-012/016/018/0
 - During a drag use Esc to cancel. While a released edit is still processing, Undo cancels that pending edit. During history navigation, rapid commands update the requested position. Esc stops a pending restore at the last displayed state.
 - A new committed edit replaces the Redo branch. Selection alone, zoom, pan, comparison and overlay visibility consume no entries. The editor restores the selection associated with each command. View settings stay independent. Once an entry expires, the earliest remaining state can already contain corrections.
 
-The [history implementation](architecture.md#standalone-history--v05-m1) shares the immutable original and retains validated geometry. Restoring an older correction can require preview rendering. The first new edit after a restore may rebuild a numerical factor. Memory use depends on the mesh and captured curves. The history panel, persistence and Photoshop history remain separate work.
+The [history implementation](architecture.md#standalone-history--v05-m1) shares the immutable original and retains validated geometry. Restoring an older correction can require preview rendering. The first new edit after a restore may rebuild a numerical factor. Memory use depends on the mesh and captured curves. The history panel and Photoshop history remain separate work. Session files omit Undo and Redo stacks.
 
 #### History verification
 

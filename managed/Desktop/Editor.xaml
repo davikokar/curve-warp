@@ -29,7 +29,8 @@
  </Window.Resources>
  <DockPanel Background="#25272A">
   <DockPanel DockPanel.Dock="Top" Margin="9,7">
-   <Button Content="Open photo…" Click="Open" ToolTip="Ctrl+O"/>
+   <Button x:Name="OpenPhoto" Content="Open photo…" Click="Open" ToolTip="Ctrl+O"/>
+   <Button x:Name="OpenSession" Content="Open session…" Click="LoadSession" ToolTip="Open a .curvewarp session (Ctrl+Shift+O)"/>
    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
     <Button Content="Fit" Click="Fit" ToolTip="Fit to window (F)"/>
     <Button Content="100%" Click="Actual" ToolTip="One original image pixel per display pixel. Preview detail may be reduced."/>
@@ -47,6 +48,7 @@
   <DockPanel DockPanel.Dock="Left" Margin="6" LastChildFill="False">
    <StackPanel DockPanel.Dock="Bottom">
     <Button x:Name="ResetAll" Content="Reset all" Click="ResetSession" ToolTip="Clear all curves and corrections (undoable)"/>
+    <Button x:Name="SaveSession" Content="Save session…" Click="StoreSession" ToolTip="Save an editable .curvewarp file (Ctrl+S)"/>
     <Button x:Name="ClosePhoto" Content="Cancel session" Click="CancelSession" ToolTip="Close the photo and discard the session"/>
     <Button x:Name="ApplyPreview" Content="Apply preview…" Click="ExportPreview" ToolTipService.ShowOnDisabled="True" Background="#196A92"/>
    </StackPanel>

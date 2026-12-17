@@ -32,9 +32,10 @@ public partial class Editor
         bool settled=ClosePhoto.IsEnabled && Canvas.Draft==null && Canvas.First==null &&
             Canvas.References==null && !Canvas.Invalid;
         ResetAll.IsEnabled=settled && State!.Features.Length>0;
-        ApplyPreview.IsEnabled=settled && !State!.Approximate;
-        ApplyPreview.ToolTip=State==null ? "Save a separate RGB8 preview PNG" : State.Approximate
-            ? "Reduce the bend to meet strict precision before export."
+        FullExport.IsEnabled=ApplyPreview.IsEnabled=settled;
+        FullExport.ToolTip=State==null ? "Export a new full-resolution RGB8 PNG or JPEG"
+            : $"New {State.Photo.Width} × {State.Photo.Height} bicubic RGB8 PNG or JPEG without overlays";
+        ApplyPreview.ToolTip=State==null ? "Save a separate RGB8 preview PNG"
             : $"New {State.Photo.RasterWidth} × {State.Photo.RasterHeight} RGB8 PNG, without overlays or profile";
     }
 
@@ -154,20 +155,20 @@ public partial class Editor
             Title=$"Save preview only · {photo.RasterWidth} × {photo.RasterHeight} RGB8 · no embedded profile",
             Filter="Preview PNG|*.png",FileName="Curve Warp preview.png",OverwritePrompt=false
         };
-        if (dialog.ShowDialog(this)!=true) return;
+        if (ChooseNewImage(dialog,false) is not string path) return;
         try
         {
-            SavePreview(dialog.FileName);
-            Refresh($"Saved {photo.RasterWidth} × {photo.RasterHeight} preview PNG. Original unchanged.");
+            SavePreview(path);
+            Refresh($"Saved {photo.RasterWidth} × {photo.RasterHeight} preview PNG · {path}");
         }
-        catch (Exception ex) { Refresh(ex.Message,true); }
+        catch (Exception ex) { Refresh(ex.Message,true); ExportFailed(path,ex.Message); }
     }
 
     internal void SavePreview(string path)
     {
-        if (!ApplyPreview.IsEnabled || State==null || State.Approximate || Canvas.Invalid || busy)
-            throw new InvalidOperationException("Finish a valid strict edit before saving a preview.");
-        if (File.Exists(path)) throw new IOException("Choose a new filename. Existing files are never replaced.");
+        if (!ApplyPreview.IsEnabled || State==null || Canvas.Invalid || busy)
+            throw new InvalidOperationException("Finish a valid edit before saving a preview.");
+        if (PhotoExport.DestinationError(path,false) is string reason) throw new IOException(reason);
         var encoder=new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(PhotoFile.Bitmap(State.Photo,State.Pixels)));
         string temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";

@@ -71,7 +71,7 @@ The editing session holds an editable target and a separate source display trace
 
 The editing session stores a nullable original-pixel radius per moving feature. Null selects Full. A radius change forks the engine, recomputes all active targets on the existing mesh, and publishes one validated revision through the preview queue. Checkpoints retain the settings and accepted mapping. The disposable constrained factor owns the influence plan. Session files preserve radius changes in capture order.
 
-Two-point placement is provisional view state. Committing the projection uses the normal target transaction. The deformation grid samples the accepted forward map and never enters the raster. Standalone Apply preview encodes a strict accepted preview to a sibling temporary file and publishes by move without replacement. Session cancellation releases editor state. Neither operation invokes a host callback or implements the final Apply protocol below.
+Two-point placement is provisional view state. Committing the projection uses the normal target transaction. The deformation grid samples the accepted forward map and never enters the raster. Standalone Apply preview encodes an accepted preview, including Approximate bends, to a sibling temporary file and publishes by move without replacement. Session cancellation releases editor state. Neither operation invokes a host callback or implements the final Apply protocol below.
 
 ## 4. Native interaction protocol
 
@@ -117,6 +117,14 @@ Separate preparation from repeated solves. A prepared system owns the variable o
 For a 45 MP photograph, trial a roughly 64 px preview mesh. After release, refine areas of curvature and the visible 100% region. Recompute globally where constraint coupling requires it. Apply always evaluates the final mapping against the original pixels. Compare full-resolution output with the refined preview.
 
 ## 6. Memory and image integrity
+
+### Standalone full-resolution export · M5a
+
+[FullExport](../managed/Desktop/FullExport.cs) captures a settled session and uses the editor's cancellable background work gate. The desktop adapter decodes the immutable encoded snapshot at original dimensions, validates format and owns file I/O. Editing exposes read-only final validation. Engine owns [tile sampling](algorithms.md#standalone-final-rgb8-sampling--m5a) and has no WPF or host dependency. Version 1 session replay and the preview hash are unchanged.
+
+Reserve an estimated six packed RGB8 buffers against the runtime memory limit less managed allocations before decoding. This heuristic cannot predict native allocations or guarantee available RAM. Source and destination are full arrays (shared for identity). Coverage is tile-local, parallel work is capped at 12 workers and verification compares 64-row strips. No dense inverse field is stored.
+
+Create a unique sibling temporary file exclusively. Use a common RGB8 render for PNG and JPEG. Retain the embedded ICC profile and remove other ancillary tags added by the Windows PNG encoder. JPEG quality 100 is an explicit lossy conversion after rendering. Flush to disk, compare the reopened ICC profile bytes and decode every row to verify readability and dimensions (also require exact sample equality for PNG) before the final cancellation check and non-replacing move. The move is the commit point. Cancellation during a native codec call waits for it to return. Handled failures remove the temporary file where possible. A process crash can leave a temporary file. Rename guarantees depend on the filesystem. Photoshop publication is separate.
 
 Two tightly packed 8192 × 5464 RGB16 maps require about 512 MiB combined. Track actual strides, alpha, tiles, mapped pages, solver factors and unmanaged allocations separately. Reserve space for the final render before accepting Apply. Do not allocate a full displacement image when triangle sampling suffices. Bound parallel tile work and release old factorizations before constructing very large replacements where possible.
 

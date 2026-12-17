@@ -141,6 +141,8 @@ static class Program
         var added=edit.Bind(second);
         Check(added.Map==edit.Map && added.Pixels.SequenceEqual(edit.Pixels),"preview bind");
         var both=added.Edit(2,second.Transform(p=>p+new Point(0,2)));
+        foreach (var snapshot in new[]{bound,edit,held,later,fixedBow,added,both})
+            snapshot.ValidateFinal();
         Check((both.Map.Forward(both.Source(1,0,.5))-target.Parts[0].At(.5)).Length<=.05,"joint target");
         Reject(()=>both.Edit(1,target.Transform(p=>p+new Point(0,400)),allowApproximation:false),"fold");
         var conflict=bound.Bind(bow);
@@ -222,6 +224,7 @@ static class Program
                     folds++;
                     continue;
                 }
+                state.ValidateFinal();
                 if (state.Approximate) approximate++; else strict++;
                 if (state.Map.MinimumAreaRatio<.25 || state.Map.MaximumAreaRatio>4) strong++;
                 Check(state.ErrorBound<=state.PreviewLimit && state.Preparations==1,"fixed bend domain");
@@ -262,12 +265,15 @@ static class Program
         }
         Console.WriteLine($"Smooth radius 100, 5 px translation, profile and cap max error {max:F6} px");
         Check(max<=.1,"smooth falloff profile");
+        state.ValidateFinal();
+        var final=CurveWarp.Imaging.FinalRenderer.Render(state.Map,bytes);
         for (int y=0;y<500;y++)
         for (int x=0;x<500;x++)
         {
             var p=new Point(x+.5,y+.5);
             if ((p-new Point(Math.Clamp(p.X,150,350),200)).Length<100) continue;
             int offset=3*(500*y+x);
+            Check(final.AsSpan(offset,3).SequenceEqual(bytes.AsSpan(offset,3)),"unchanged final exterior");
             Check(state.Pixels.Slice(offset,3).SequenceEqual(bytes.AsSpan(offset,3)),"unchanged exterior");
         }
         Check(state.SetRadius(0,null).Pixels.SequenceEqual(bound.Edit(0,moved).Pixels),"restore unrestricted");
@@ -556,6 +562,9 @@ static class Program
     static void Main(string[] args)
     {
         if (args is ["--bends"]) { BendTrial(); return; }
+        if (args is ["--full",var path]) { ExportTrial.Run(path); return; }
+        try { PhotoExport.CheckMemory(8192,5464,1024); throw new Exception("Memory gate bypassed."); }
+        catch (IOException) {}
         if (args.Length>0) SessionFiles(Path.GetDirectoryName(args[1])!);
         Controls();
         Queue();
@@ -790,10 +799,29 @@ static class Program
         Check(approximate.Approximate && approximate.ErrorBound<=approximate.PreviewLimit &&
               approximate.Features[0].Path==bend && !approximate.Pixels.SequenceEqual(joined.Pixels) &&
               window.Accuracy.Text.Contains("Approximate"),"approximate preview");
-        Check(!window.ApplyPreview.IsEnabled,"approximate export blocked");
+        Check(window.ApplyPreview.IsEnabled && window.FullExport.IsEnabled,"accepted bend export enabled");
+        var bendPreview=Path.ChangeExtension(output,"bend-preview.png");
+        window.SavePreview(bendPreview);
+        Check(PhotoFile.Load(bendPreview).Original.SequenceEqual(approximate.Pixels),"exact bent preview");
+        var bendFull=Path.ChangeExtension(output,"bend-full.png");
+        AwaitFile(window.SaveFull(bendFull));
+        Check(window.Canvas.State==approximate && window.Accuracy.Text.Contains("Approximate") &&
+            File.Exists(bendFull),window.Status.Text);
+        var bentPixels=PhotoExport.Decode(PhotoFile.Load(bendFull),default);
+        Check(Editor.OutputPath("sample",1)=="sample.png" && Editor.OutputPath("sample",2)=="sample.jpg" &&
+            Editor.OutputPath("sample.JPEG",1)=="sample.JPEG","export extensions");
+        var jpeg=Path.ChangeExtension(output,"bend-full.JPEG");
+        AwaitFile(window.SaveFull(jpeg));
+        Check(File.Exists(jpeg) && window.Status.Text.Contains("JPEG") &&
+            window.Canvas.State==approximate,window.Status.Text);
+        Check(PhotoExport.DestinationError(jpeg,true)!=null &&
+            PhotoExport.DestinationError("preview.jpg",false)!=null,"JPEG overwrite and preview guards");
+        Check(bentPixels.SequenceEqual(CurveWarp.Imaging.FinalRenderer.Render(approximate.Map,
+            PhotoExport.Decode(photo,default))),"full export keeps accepted bend");
         var approxPath=Path.ChangeExtension(output,"bend.curvewarp");
         AwaitFile(window.SaveSessionFile(approxPath));
         var reopened=SessionFile.Open(approxPath).Restore(photo);
+        reopened.State.ValidateFinal();
         Check(reopened.State.Approximate && reopened.State.Pixels.SequenceEqual(approximate.Pixels),
             "approximate session");
         for (int j=0;j<bend.Parts.Length;j++)
@@ -804,6 +832,7 @@ static class Program
             Check(error.Length<=approximate.ErrorBound,"continuous preview bound");
         }
         var extra=approximate.Bind(new([Cubic.Line(new(200,800),new(1100,830))]));
+        extra.ValidateFinal();
         Check(extra.Approximate && extra.Map==approximate.Map && extra.Pixels.SequenceEqual(approximate.Pixels),
             "bind preserves approximate frame");
         Reject(()=>extra.Edit(0,bend,allowApproximation:false),"strict bind restoration");
@@ -1019,6 +1048,28 @@ static class Program
             saved.Original.SequenceEqual(local.Pixels),"overlay-free preview PNG");
         try { window.SavePreview(export); throw new Exception("overwrote preview"); }
         catch (IOException) {}
+        var full=Path.ChangeExtension(output,"full.png");
+        AwaitFile(window.SaveFull(full));
+        Check(File.Exists(full) && window.Canvas.State==local,window.Status.Text);
+        Check(window.Status.Text.Contains(full),"export reports saved location");
+        string? exportError=null;
+        AwaitFile(window.SaveFull(full,reason=>exportError=reason));
+        Check(exportError?.Contains("never replaced")==true && window.FullExport.IsEnabled,
+            "existing file gives actionable export error");
+        var missing=Path.Combine(Path.GetDirectoryName(full)!,"missing","test.png");
+        exportError=null;
+        AwaitFile(window.SaveFull(missing,reason=>exportError=reason));
+        Check(!string.IsNullOrWhiteSpace(exportError) && !File.Exists(missing) && window.Canvas.State==local &&
+            window.FullExport.IsEnabled,"failed write reported with session intact");
+        var fullPixels=PhotoExport.Decode(PhotoFile.Load(full),default);
+        Check(fullPixels.Length==photo.Width*photo.Height*3,"full dimensions");
+        Check(fullPixels.SequenceEqual(CurveWarp.Imaging.FinalRenderer.Render(local.Map,
+            PhotoExport.Decode(photo,default))),"no grid or controls in final PNG");
+        var cancelled=Path.ChangeExtension(output,"cancelled.png");
+        var saving=window.SaveFull(cancelled);
+        window.Discard.RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
+        AwaitFile(saving);
+        Check(!File.Exists(cancelled) && window.Canvas.State==local && window.Undo.IsEnabled,"cancel export");
         Press(window.ResetAll);
         Check(window.Canvas.State!.Features.IsEmpty && window.Canvas.Preview==original,"reset all");
         Press(window.Undo);
@@ -1037,6 +1088,9 @@ static class Program
         Check(window.Canvas.State!=local && window.Canvas.State!.Pixels.SequenceEqual(local.Pixels) &&
             !window.Undo.IsEnabled && !window.Redo.IsEnabled && window.Canvas.ShowGrid &&
             window.Canvas.Selected==0 && window.Radius.Text=="240","reopen on current photo");
+        var reopenedFull=Path.ChangeExtension(output,"reopened.png");
+        AwaitFile(window.SaveFull(reopenedFull));
+        Check(fullPixels.SequenceEqual(PhotoExport.Decode(PhotoFile.Load(reopenedFull),default)),"reopened final pixels");
         Press(window.FullRadius);
         Press(window.Undo);
         Check(window.Canvas.State!.Pixels.SequenceEqual(local.Pixels),"new history after reopen");

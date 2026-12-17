@@ -40,6 +40,7 @@ public sealed class Session
     internal ImmutableList<GeometryChange> Geometry { get; private init; }=[];
     public ReadOnlySpan<byte> Pixels => pixels==null ? Photo.Original : pixels;
     public Mapping Map => engine.Current;
+    public void ValidateFinal(CancellationToken token=default) => engine.ValidateFinal(token);
     public Point Source(int id,int part,double t)
     {
         var trace=Features[id].Path;

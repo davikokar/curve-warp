@@ -421,45 +421,7 @@ public sealed class BezierSession
                 }
             }
             accepted = prepared.Solve(targets.ToArray(),token,metric,out iterations);
-            protection=0;
-            foreach (var guard in curves)
-                if (guard.Guard>=0)
-                    protection=Math.Max(protection,guard.ChordError*accepted.DisplacementSlope+1e-7);
-            if (!(protection <= protectionTolerance)) throw new ArithmeticException("Protection budget exceeded.");
-            error = 0;
-            foreach (var curve in curves)
-            {
-                if (curve.Protection && curve.Frame==null) continue;
-                var r = Requested(curve);
-                foreach (var (c,target) in Sections(curve,r))
-                {
-                    var diff = r.Rest ? default : r.Offset ? default(Cubic)-target : c-target;
-                    var reference = curve.Preview || r.Offset ? curve.Frame : null;
-                    if (r.Rest) reference=null;
-                    double l = accepted.DisplacementSlope+(reference?.DisplacementSlope ?? 0);
-                    if (curve.Preview && curve.Frame is { } capture)
-                        l *= (1+capture.DisplacementSlope)/capture.MinimumAreaRatio;
-                    if (curve.Protection)
-                    {
-                        try
-                        {
-                            protection=Math.Max(protection,Bound(accepted,curve,reference,c,default,l,0,protectionTolerance,token));
-                        }
-                        catch (CurveAccuracyException e)
-                        {
-                            throw new ArithmeticException("Protection budget exceeded.",e);
-                        }
-                        continue;
-                    }
-                    double bound;
-                    try { bound=Bound(accepted,curve,reference,c,diff,l,0,tolerance,token); }
-                    catch (CurveAccuracyException) when (limit>tolerance)
-                    {
-                        bound=Bound(accepted,curve,reference,c,diff,l,0,limit,token);
-                    }
-                    error=Math.Max(error,bound);
-                }
-            }
+            (error,protection)=CheckCurves(accepted,Requested,limit,token);
         }
         if (error>limit) throw new CurveAccuracyException("The saved binding exceeds the requested precision.");
         token.ThrowIfCancellationRequested();
@@ -468,6 +430,71 @@ public sealed class BezierSession
         ErrorBound = error;
         ProtectionBound = protection;
         return Current = accepted;
+    }
+
+    // Recheck frozen correspondence without preparing a factor or changing the accepted mesh.
+    public void ValidateFinal(CancellationToken token=default)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!double.IsFinite(ErrorBound) || ErrorBound<0 || !(ProtectionBound<=protectionTolerance))
+            throw new CurveAccuracyException("Invalid accepted deformation bounds.");
+        foreach (var curve in curves)
+        foreach (var sample in curve.Samples)
+        {
+            token.ThrowIfCancellationRequested();
+            var request=curve.Target;
+            var target=curve.Protection ? sample.Initial : request.Rest ? sample.Source :
+                request.At(sample.Segment,sample.T)+(request.Offset ? sample.Initial : default);
+            if (!((Current.Forward(sample.Source)-target).Length<=1e-7))
+                throw new ArithmeticException("Final constraint check failed.");
+        }
+        // Approximate changes only the between-sample fit. Never widen the accepted bound.
+        CheckCurves(Current,c=>c.Target,Math.Max(tolerance,ErrorBound),token);
+    }
+
+    private (double Error,double Protection) CheckCurves(Mapping accepted,Func<Binding,Request> Requested,
+        double limit,CancellationToken token)
+    {
+        double protection=0;
+        foreach (var guard in curves)
+            if (guard.Guard>=0)
+                protection=Math.Max(protection,guard.ChordError*accepted.DisplacementSlope+1e-7);
+        if (!(protection <= protectionTolerance)) throw new ArithmeticException("Protection budget exceeded.");
+        double error = 0;
+        foreach (var curve in curves)
+        {
+            if (curve.Protection && curve.Frame==null) continue;
+            var r = Requested(curve);
+            foreach (var (c,target) in Sections(curve,r))
+            {
+                var diff = r.Rest ? default : r.Offset ? default(Cubic)-target : c-target;
+                var reference = curve.Preview || r.Offset ? curve.Frame : null;
+                if (r.Rest) reference=null;
+                double l = accepted.DisplacementSlope+(reference?.DisplacementSlope ?? 0);
+                if (curve.Preview && curve.Frame is { } capture)
+                    l *= (1+capture.DisplacementSlope)/capture.MinimumAreaRatio;
+                if (curve.Protection)
+                {
+                    try
+                    {
+                        protection=Math.Max(protection,Bound(accepted,curve,reference,c,default,l,0,protectionTolerance,token));
+                    }
+                    catch (CurveAccuracyException e)
+                    {
+                        throw new ArithmeticException("Protection budget exceeded.",e);
+                    }
+                    continue;
+                }
+                double bound;
+                try { bound=Bound(accepted,curve,reference,c,diff,l,0,tolerance,token); }
+                catch (CurveAccuracyException) when (limit>tolerance)
+                {
+                    bound=Bound(accepted,curve,reference,c,diff,l,0,limit,token);
+                }
+                error=Math.Max(error,bound);
+            }
+        }
+        return (error,protection);
     }
 
     // Walk the common partition. Neither anchor insertion nor removal

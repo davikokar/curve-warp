@@ -52,7 +52,8 @@ public partial class Editor
         });
     }
 
-    private async Task RunSessionWork(string message,Func<CancellationToken,Task<string>> operation)
+    private async Task RunSessionWork(string message,Func<CancellationToken,Task<string>> operation,
+        Action<string>? onFailure=null)
     {
         using var stop=new CancellationTokenSource();
         sessionWork=stop;
@@ -60,7 +61,12 @@ public partial class Editor
         Refresh(message+" Esc cancels.");
         try { Refresh(await operation(stop.Token)); }
         catch (OperationCanceledException) { Refresh("Cancelled. The current session is unchanged."); }
-        catch (Exception ex) { Refresh(ex.Message,true); }
+        catch (Exception ex)
+        {
+            string reason=ex.GetBaseException().Message;
+            Refresh(reason,true);
+            onFailure?.Invoke(reason);
+        }
         finally
         {
             sessionWork=null;

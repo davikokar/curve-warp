@@ -50,7 +50,8 @@
     <Button x:Name="ResetAll" Content="Reset all" Click="ResetSession" ToolTip="Clear all curves and corrections (undoable)"/>
     <Button x:Name="SaveSession" Content="Save session…" Click="StoreSession" ToolTip="Save an editable .curvewarp file (Ctrl+S)"/>
     <Button x:Name="ClosePhoto" Content="Cancel session" Click="CancelSession" ToolTip="Close the photo and discard the session"/>
-    <Button x:Name="ApplyPreview" Content="Apply preview…" Click="ExportPreview" ToolTipService.ShowOnDisabled="True" Background="#196A92"/>
+    <Button x:Name="ApplyPreview" Content="Apply preview…" Click="ExportPreview" ToolTipService.ShowOnDisabled="True"/>
+    <Button x:Name="FullExport" Content="Export full resolution…" Click="ExportFull" ToolTipService.ShowOnDisabled="True" Background="#196A92"/>
    </StackPanel>
    <StackPanel DockPanel.Dock="Top">
    <Button x:Name="Draw" Content="Draw" ToolTip="Start a Bézier trace (P)" Click="Start"/>

@@ -99,6 +99,14 @@ Automatic radius, correspondence or active validity constraints may change the m
 
 ## 5. Geometry validity and rendering
 
+### Standalone final RGB8 sampling · M5a
+
+[FinalRenderer](../managed/Engine/FinalRenderer.cs) partitions the original output into 128 × 128 pixel tiles and bins destination triangles in mesh order. Inside each tile the first face containing a center owns it, with the preview's 1e-10 barycentric allowance. Reject incomplete coverage and nonfinite or collapsed area ratios (≤ 1e-6). Skip sampling for identity and copy stationary faces exactly. Workers own disjoint output pixels and read across tile boundaries from one original buffer.
+
+For the inverse point (X,Y), subtract 0.5 from each coordinate and clamp to the input sample range. For fractional part t and consecutive samples a,b,c,d starting one before the floor, evaluate Catmull–Rom as `b + t/2 ((c-a) + t ((2a-5b+4c-d) + t (3(b-c)+d-a)))`. Repeat edge indices. Evaluate four rows then one column in double precision per encoded RGB channel. Round ties to even and saturate to [0,255] only after both axes. The two axes evaluate a single 4 × 4 sample footprint. Ringing and compression aliasing remain possible.
+
+Before decoding, recheck the accepted hard samples and complete moving and protected curve bounds using the same frozen correspondences as editing. Try 0.05 px first. For an accepted Approximate correction, allow moving curves up to the recorded error bound between samples. Hard samples and protection retain their strict budgets. Do not solve again, relax tolerances or change the mesh. Geometry agrees with the preview in original coordinates. The lower-resolution bilinear preview and bicubic output have different sample footprints.
+
 For source and destination triangle edge matrices P and Qₜ, compute J = QₜP⁻¹. Reject singular source elements, nonfinite values, inverted or nearly collapsed destination elements. Use det(J) for signed area ratio and singular values for local stretching and anisotropy. Test boundary self-intersections and nonadjacent overlap where global injectivity is unproven. Positive area alone is insufficient for arbitrary boundaries.
 
 If a valid solution cannot be found, keep the last valid preview. Offer explicit influence adjustment. An invertibility-aware method may rescue valid targets that a bending-only solver overshoots. Never silently shorten the requested motion.

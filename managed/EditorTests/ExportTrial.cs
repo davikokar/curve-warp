@@ -23,9 +23,20 @@ static class ExportTrial
         var line=new Trace([Cubic.Line(new(w*.25,h*.5),new(w*.75,h*.5))]);
         var bound=original.Bind(line);
         var state=bound.Edit(0,line.Transform(p=>p+new Point(0,Math.Min(12,h*.015))));
+        if (w==8192)
+        {
+            var timer=Stopwatch.StartNew();
+            var source=PhotoExport.DecodeForDisplay(photo,default);
+            long decode=timer.ElapsedMilliseconds;
+            var crop=FinalRenderer.RenderRegion(state.Map,source,3011,2103,1920,1080);
+            Console.WriteLine($"Inspection decode {decode} ms, 1920 x 1080 region {timer.ElapsedMilliseconds-decode} ms, peak {Process.GetCurrentProcess().PeakWorkingSet64/1048576.0:F1} MiB");
+            File.WriteAllBytes(path+".region",crop);
+        }
         if (w<2000)
         {
             var bytes=PhotoExport.Decode(photo,default);
+            foreach (var method in new[]{Interpolation.Mitchell,Interpolation.Lanczos3,Interpolation.Bilinear})
+                File.WriteAllBytes(path+"."+method,FinalRenderer.Render(state.Map,bytes,method:method));
             File.WriteAllBytes(path+".rgb",bytes);
             PhotoExport.Save(original,path+".identity.png",default,_=>{});
             try { PhotoExport.Save(original,path+".identity.png",default,_=>{}); throw new Exception("Overwrite"); }

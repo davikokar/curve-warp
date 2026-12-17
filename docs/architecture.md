@@ -55,6 +55,12 @@ The [headless binding session](binding-history.md) captures source correspondenc
 
 The standalone editor fixes the mesh perimeter to the original photo bounds throughout the session. Preview resolution and zoom do not change those bounds.
 
+### Preparing the first target edit
+
+The desktop may prepare a moving binding on a private session fork after Finish. Only an exact match of accepted session and immutable draft can transfer that task to an actual Bind. Bind independently validates and publishes the geometry. A different draft or a new protection layout with moving curves requires fresh preparation. No background result publishes a map, bitmap or history entry.
+
+The worker constructs the fixed domain and constrained factor using the same engine method as a cold edit. Only the serial preview queue uses the resulting factor for a target solve. A superseded drag request cancels its own wait. Replacing the session or closing the window cancels obsolete work at the next cancellation point. A running sparse factorization may finish first. A failed preparation leaves normal validation and error reporting to the requested edit.
+
 ### Standalone history · v0.5-M1
 
 [EditHistory](../managed/Editing/EditHistory.cs) keeps the most recent 50 commands with before and after states. Each references a shared [session checkpoint](../managed/Editing/Session.cs) plus selection and any unbound trace. Unfinished anchors use a temporary history until Finish or Cancel. This experiment uses immutable geometry snapshots in place of fine-grained deltas. Snapshots share unchanged features, the original photo, mesh, energy and captured correspondence. They retain accepted vertex positions and validation bounds, and omit rendered pixels, WPF objects and prepared constraint factors. The desktop keeps a single adjacent frame for immediate reversal.
@@ -117,6 +123,20 @@ Separate preparation from repeated solves. A prepared system owns the variable o
 For a 45 MP photograph, trial a roughly 64 px preview mesh. After release, refine areas of curvature and the visible 100% region. Recompute globally where constraint coupling requires it. Apply always evaluates the final mapping against the original pixels. Compare full-resolution output with the refined preview.
 
 ## 6. Memory and image integrity
+
+### Adaptive anti-aliasing · M5b.3
+
+The window includes its anti-alias preference in the inspection request key. Changing it refreshes both the selected crop and the bicubic comparison. Each export captures the setting at launch. The engine derives the filter from the same triangle map for crops and full frames, reading the immutable source directly. No additional full-frame buffer, session field or history entry is needed.
+
+### Interpolation comparison · M5b.2
+
+The window owns the selected method, initially Catmull–Rom. Include it in the inspection request key and capture it when starting a full-resolution export. A nondefault inspection of a deformed photo also renders a Catmull–Rom crop from the same original. Hold-to-compare switches frozen bitmaps. The extra bitmap costs about 6 MiB of packed RGB8 for a 1920 × 1080 crop before WPF storage overhead. No comparison bitmap enters export, history or session replay. Version 1 archives and their bilinear hashes remain unchanged.
+
+### Full-resolution inspection · M5b.1
+
+At one physical screen pixel per image pixel or above, [Inspection](../managed/Desktop/Inspection.cs) clips the inverse viewport to the photograph and rounds out to integer pixel boundaries. At actual size the viewport origin snaps to device pixels. A separate serial preview queue waits 90 ms for movement to settle. A new photo, mapping or visible rectangle supersedes earlier work. The dispatcher publishes only the current revision. A pair of frozen original and corrected bitmaps makes comparison immediate. The surface draws overlays separately.
+
+Decode one full RGB8 source on demand from the immutable snapshot and reuse it across pans and edits. Discard it below the threshold, on file operations, session changes and close. The worker renders only the visible destination with the same global triangle order, half-integer centers, boundary handling and selected kernel as export. It samples across crop boundaries from the complete source. A failed refinement retains the interactive preview. Inspection never edits geometry, changes session hashes or supplies pixels to export.
 
 ### Standalone full-resolution export · M5a
 

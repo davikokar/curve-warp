@@ -24,12 +24,95 @@ Use the [local restore and Release build](poc-b.md#reproduce-on-windows-x64) fro
 python benchmarks/editor_trial.py
 ```
 
-1. Open an opaque RGB8 JPEG, PNG or BMP. The editor starts in Draw. Wheel zooms around the pointer. Middle-drag or Space-drag pans. F fits. 100% uses the original pixel scale, even when the available detail is lower.
+1. Open an opaque RGB8 JPEG, PNG or BMP. The editor starts in Draw. Wheel zooms around the pointer. Hold Space and left-drag, or right-drag the background, to pan at any zoom. Ctrl+F fits. Ctrl+1 shows actual pixels.
 2. Click two or more distinct anchors. Leave room between moving endpoints and the fixed perimeter. Press Enter. Drag the round handles to trace a bow and the square anchors to reposition joins. Unbound handles move independently. After binding, dragging a handle at a join moves the opposite handle proportionally. Alt keeps the opposite handle fixed. Shift mirrors it exactly. Ctrl-drag a control to translate the trace. Esc discards an unfinished trace.
-3. Choose **Protect feature** to keep the traced feature where it appears now. You can do this before or after deformation. Press P to start a new trace, finish it with Enter, then protect it. Green denotes a protected trace. Select a bound curve in the list to resume editing. Ctrl+Z immediately after protection returns to the editable trace.
-4. Choose **Bind curve**. The photograph stays unchanged. Drag the selected gold line between controls to translate the entire target. Drag squares or circles to reshape it, or use Best fit, Horizontal or Vertical. Press and hold the original comparison button or O to view the uncorrected photo without overlays. Release to return. Before the first correction only the overlays change. **Overlays on/off** (Ctrl+H) shows or hides the curves while preserving the correction. Draw and bind further curves on the accepted preview. Select earlier curves in the list.
+3. Choose **Protect feature** to keep the traced feature where it appears now. You can do this before or after deformation. Press Ctrl+P to start a new trace, finish it with Enter, then protect it. Green denotes a protected trace. Select a bound curve in the list to resume editing. Ctrl+Z immediately after protection returns to the editable trace.
+4. Choose **Bind curve**. The photograph stays unchanged. Drag the selected gold line between controls to translate the entire target. Drag squares or circles to reshape it, or use Best fit, Horizontal or Vertical. Press and hold the original comparison button or Ctrl+B to view the uncorrected photo without overlays. Release to return. Before the first correction only the overlays change. **Overlays on/off** (Ctrl+H) shows or hides the curves while preserving the correction. Draw and bind further curves on the accepted preview. Select earlier curves in the list.
 5. Larger bends are supported automatically. A gold **Approximate** label shows the continuous error bound in original pixels when a bend needs the wider preview tolerance.
 6. A rejected target appears red over the last accepted pixels. Adjust it or press Esc. Esc during a drag restores its starting frame. Use **Undo** (Ctrl+Z) and **Redo** (Ctrl+Y) to step through up to 50 completed operations. Undoing a binding returns to the editable trace. Save the session before switching photos or closing. Use **Apply preview…** for a PNG. Photoshop integration remains separate.
+
+### First deformation after Bind · 17 December 2026
+
+FR-BIND-001/002, NFR-PERF-003–005. Append `-p:BaseOutputPath=bin/Prewarm/` to the standard Release build for `managed/Desktop/bin/Prewarm/Release/net9.0-windows/CurveWarp.Desktop.exe`.
+
+Finish a trace with Enter. The editor starts preparing the solver while the trace is still editable. Releasing an unbound drag or editing the trace through its menu refreshes the preparation. Bind keeps the original appearance and does not wait for this work. Starting a drag immediately can still cost the remaining preparation time. Releasing the mouse during preparation reuses the same work for the final position.
+
+Windows x64, .NET 9 Release. Run `python benchmarks/editor_trial.py` to check that preparation leaves the draft unbound, stale traces are replaced, cancelling a drag preserves usable work and the prepared JPEG edit matches the cold pixels. Run `dotnet managed/EditorTests/bin/Release/net9.0-windows/CurveWarp.EditorTests.dll --bends` for the larger case. On a 6000 × 4000 domain with a 1024 × 683 preview, one three-segment handle edit took 950 ms cold and 67 ms after 804 ms of separate preparation. These are individual solve and preview measurements excluding display. The sweep peaked at 395 MiB and retained 25 strict, 27 approximate and two folded cases.
+
+### Adaptive anti-aliasing · M5b.3 · 17 December 2026
+
+NFR-QUAL-001–005/014/015/018/019, NFR-PERF-012–014, AC-016/017/024. Append `-p:BaseOutputPath=bin/Adaptive/` to the standard Release build for `managed/Desktop/bin/Adaptive/Release/net9.0-windows/CurveWarp.Desktop.exe`.
+
+**Anti-alias** starts on. Make a bend that squeezes closely spaced lines, fabric or roof tiles. Press Ctrl+1 and Ctrl+H, then pan to the compressed side. Toggle **Anti-alias** and wait for **Full resolution** after each change. Look for false bands or ripples. Mild bends can look identical. **Hold for bicubic** keeps the same anti-alias setting on both sides of the comparison.
+
+The setting affects inspection at 100% and above and full-resolution PNG and JPEG export. Dragging, smaller previews and **Apply preview** keep their fast bilinear rendering. The setting lasts for the window and is independent of undo and saved projects. Strong compression increases render time. Extreme compression can still produce false patterns.
+
+#### M5b.3 verification
+
+Windows x64, .NET 9 Release. Run `python benchmarks/anti_alias.py` after the standard build. At 4× compression, Catmull–Rom reduced the RMS deviation from neutral gray from 51.99 to 0.61 levels on axis-aligned stripes and from 65.90 to 8.06 on diagonal stripes. All four methods reduced both errors by more than 80%. On a 40 × 40 crop of the astronaut photo compressed 4× in each direction, Catmull–Rom MAE against independent 4 × 4 block averages fell from 5.934 to 1.929 and SSIM rose from 0.95361 to 0.99460. One 512 × 512 filtered photo render took 35.68 ms with a process peak of 38.6 MiB. This trial excludes encoding and display.
+
+Checks include constant-area deformation, the threshold and cap, mild bends, flat color at 16× and crop agreement. The editor trial compares inspection with PNG export in both states. The 54 bend cases yielded 25 strict, 27 approximate and two folded results. Filtering does not repair foldovers.
+
+### Interpolation comparison · M5b.2 · 17 December 2026
+
+NFR-QUAL-001–005/014–016/019, NFR-PERF-012–014, AC-016/017/024, TI-013, OQ-008. Append `-p:BaseOutputPath=bin/Interpolation/` to the normal Release build for `managed/Desktop/bin/Interpolation/Release/net9.0-windows/CurveWarp.Desktop.exe`.
+
+1. Make a correction. Press Ctrl+1 for 100% and Ctrl+H to hide the curves. Pan to fine detail or a high-contrast edge.
+2. Choose an **Interpolation** method below the canvas. Wait for **Full resolution**. With an alternative selected and a nonidentity correction, hold **Hold for bicubic** or Ctrl+I to inspect the same area in Catmull–Rom. Release to return. Ctrl+B still compares with the original.
+3. **Export full resolution** uses the selected method for PNG and JPEG. Holding a comparison never changes the export. Choose PNG to inspect exact samples. Dragging, lower magnifications and **Apply preview** keep using the fast bilinear preview. The setting lasts for the window, including across photo changes. It is independent of history and is omitted from version 1 session files.
+
+#### M5b.2 verification
+
+Windows x64, SDK 9.0.321. Run `python benchmarks/editor_trial.py` and `python benchmarks/full_resolution.py` after the standard build. The first uses a 512² astronaut photograph with a known distortion. Timings are medians of seven warmed CPU renders on one fixed map, excluding encoding and display. The last column measures the largest excursion beyond either gray level on a warped 32-to-224 step edge.
+
+| Method | Median | MAE | PSNR | SSIM | Halo (levels) |
+|---|---:|---:|---:|---:|---:|
+| Bilinear | 4.47 ms | 1.845 | 33.58 dB | .97839 | 0 |
+| Catmull–Rom | 7.82 ms | 1.741 | 33.61 dB | .97956 | 14 |
+| Mitchell–Netravali | 21.96 ms | 1.975 | 33.50 dB | .97768 | 7 |
+| Lanczos 3 | 37.58 ms | 1.720 | 33.59 dB | .97986 | 23 |
+
+Keep Catmull–Rom as the default. Lanczos 3 slightly improved SSIM and MAE on this fixture but increased ringing and render time. Try Mitchell on edges with visible halos. These examples cannot establish a universal photographic preference. Compression filtering remains separate.
+
+The editor process peaked at 250.2 MiB through the comparison and 1106.8 MiB across all tests. Independent NumPy weights agreed within rounding (0.50001 levels) on 294,423 probes per method across noise, edge, JPEG and tagged PNG/JPEG fixtures. Tests cover stationary exteriors, identity, repeatability, switching during refinement, offscreen WPF comparison and PNG readback on an Approximate edit. The photo, Bézier, binding history and continuous regressions passed. The 54-bend sweep retained 25 strict, 27 approximate and two rejected folds. Physical comparison controls and sustained large-photo use need hands-on testing.
+
+### Shortcuts and hand panning
+
+FR-UI-028/031/033, AC-016/017. Build with `-p:BaseOutputPath=bin/CurveMenu/` for the separate executable at `managed/Desktop/bin/CurveMenu/Release/net9.0-windows/CurveWarp.Desktop.exe`.
+
+| Command | Shortcut |
+|---|---|
+| Fit | Ctrl+F |
+| Actual pixels | Ctrl+1 |
+| Hold for original, release to return | Ctrl+B |
+| Hold for bicubic comparison | Ctrl+I |
+| Draw | Ctrl+P |
+| Show or hide overlays | Ctrl+H |
+| Open photo / open session | Ctrl+O / Ctrl+Shift+O |
+| Save session | Ctrl+S |
+| Undo / redo | Ctrl+Z / Ctrl+Y |
+
+F, O and P remain aliases for Fit, original and Draw. Enter, Esc and Delete retain their editing functions. Fit and original comparison also work from the radius box. Ctrl+O remains reserved for opening a photo.
+
+Zooming leaves the current tool active. In Draw, the crosshair stays visible and a left press immediately places an anchor. While editing, left-drag a visible curve or control to reshape it. Protected lines remain locked.
+
+Right-press a visible line or anchor to open its menu immediately. This gesture never starts a pan, even if the pointer moves. A finished unbound trace keeps editing priority. A protected feature offers Unbind before editing. Right-drag the background to pan, or hold Space and left-drag anywhere including over a curve. The open palm indicates panning. Panning keeps unfinished anchors and never adds an Undo record.
+
+### Full-resolution inspection · v0.5-M5b.1 · 17 December 2026
+
+FR-UI-033, NFR-PERF-006/012/013/014, NFR-QUAL-001/003/014/015, AC-017. Append `-p:BaseOutputPath=bin/Inspection/` to the normal Release build for the separate executable at `managed/Desktop/bin/Inspection/Release/net9.0-windows/CurveWarp.Desktop.exe`.
+
+1. Press **100%** or zoom closer. The status changes from **Refining…** to **Full resolution**. At 100% each original image pixel occupies one physical display pixel. Higher magnification enlarges individual pixels.
+2. Hold **Ctrl+B** or **Hold to see original** to compare the same region. Ctrl+H hides curves and grid. During a drag or pan the fast preview returns. Release and pause to refine the new view. Ctrl+F fits the photograph again.
+3. The corrected crop uses the accepted map, including Approximate bends. Compare with the lossless PNG at 100%. JPEG compression, viewer color management and monitor presentation can affect comparisons. The screen still ignores embedded profiles. **Apply preview** continues to save the capped raster.
+
+The [inspection worker](architecture.md#full-resolution-inspection--m5b1) retains one decoded RGB8 source while inspecting (about 128 MiB at 8192 × 5464). Only the visible destination is rendered. If refinement fails, hover over **Preview only** for the reason. Zoom below 100% and return to retry.
+
+#### M5b.1 verification
+
+Run `python benchmarks/editor_trial.py` and `python benchmarks/full_resolution.py` after the standard build. On Windows x64 with SDK 9.0.321 the 1537 × 1023 tagged JPEG produced a 1046 × 954 crop at 150% display scaling. The first refinement took 131 ms and a superseding pan took 139 ms including the 90 ms delay in one run. The editor harness peaked at 1008.4 MiB. The original and corrected crop bytes and offscreen WPF interior pixels matched their references. Checks also cover zoom, original comparison, drag release, Undo, Fit cancellation and odd synthetic regions reaching the image boundary.
+
+On the 8192 × 5464 resized photographic fixture, decode took 169 ms and an unaligned 1920 × 1080 region took 264 ms with 340.1 MiB process peak through that point. Every byte matched the corresponding PNG crop. This engine measurement excludes WPF and scheduling. Photo, Bézier, binding history and continuous regressions passed. The bend sweep retained 25 strict, 27 approximate and two folded requests. Physical input, mixed-DPI monitors and sustained memory use still need hands-on testing.
 
 ### Export full resolution · v0.5-M5a · 16 December 2026
 
@@ -40,7 +123,7 @@ Build normally for the tests, then append `-p:BaseOutputPath=bin/Jpeg100/` to th
 1. Open an opaque RGB8 JPEG, PNG or basic BMP, or reopen a matching version 1 session. Use normal orientation. Full-resolution export carries a readable embedded RGB ICC profile from JPEG or PNG into the new file. **Export full resolution…** offers lossless PNG (default) and JPEG quality 100 at the original pixel dimensions. **Apply preview…** still saves the smaller interactive raster.
 2. Finish or cancel the current edit, resolve any rejected target and commit or discard any pending radius. Both export commands accept **Approximate** corrections. The label reports the maximum curve fitting error in original pixels. It does not reduce output resolution or interpolation quality. Export never adjusts targets or changes the mesh.
 3. Choose the file type and enter a new filename. An explicit .jpg, .jpeg or .png extension takes precedence. With no extension the selected type determines the format. Watch the status line for validation, decoding, percentage rendered, encoding and verification. Cancel or Esc stops work before publication. The editor retains the photo and history. Existing files are never replaced. The status line shows the saved path. A failed export displays the destination and reason in a dialog.
-4. Inspect the image externally at 100%. It omits overlays and other metadata, including print resolution. Expect more detail than the bilinear preview. Export samples the immutable full-resolution original with [bicubic interpolation](algorithms.md#standalone-final-rgb8-sampling--m5a). Use PNG for exact identity and unchanged pixels, including for JPEG input. JPEG is a smaller sharing option. Its lossy encoding can change samples even without deformation. Keep the original and session for future edits.
+4. Inspect the image externally at 100%. It omits overlays and other metadata, including print resolution. Expect more detail than the bilinear preview. Export samples the immutable full-resolution original with the [selected interpolation method](algorithms.md#interpolation-comparison--m5b2). Use PNG for exact identity and unchanged pixels, including for JPEG input. JPEG is a smaller sharing option. Its lossy encoding can change samples even without deformation. Keep the original and session for future edits.
 
 Unreadable ICC profiles, rotated or mirrored EXIF JPEG, PNG EXIF, animated PNG, transparency and extended BMP headers are unsupported. Untagged inputs stay untagged. Apply preview still omits profiles. The editor preview ignores ICC, so a color-managed viewer may display different colors. No guarantee of matching viewer color appearance, compression antialiasing, preservation of camera metadata or Photoshop interaction. The [memory and file protocol](architecture.md#standalone-full-resolution-export--m5a) describes resource and cancellation limits.
 
@@ -162,7 +245,7 @@ Release builds on the existing Windows x64 SDK 9.0.321 setup passed with zero wa
 - [Editing](../managed/Editing) depends on Engine alone. The [desktop](../managed/Desktop) owns file decoding, input, command routing, display and hit testing. WPF draws a single surface with high-quality bitmap scaling and constant-size controls in device-independent units. Double-precision positions remain in original pixel coordinates. Zoom, selection, comparison and tracing never call the solver (FR-UI-001–003/032/033/035–037/042, FR-VIS-002/009/011).
 - FR-CURVE-001–003/013/014/019/021, FR-STR-001/004/005, FR-TRANS-001/007. Initial straight cubics have handles at thirds. Joined endpoints move together. Straightening projects all controls onto the centroid line. Estimate arc-length moments by subdivision until control polygon excess is at most 1e-6 px per piece or depth 18. Use the major covariance axis for Best fit. Check the quadratic projected derivative and reject reversal or collapse. Fixed borders can preclude the requested line. Two-reference fit remains open.
 - FR-BIND-001/002/010, FR-PROT-001/003, FR-DEF-019–024/026/028/030/037/038. Conforming meshes now permit clipped last cells. For long side L in original pixels, use the smallest odd pitch at least L / clamp(4√L, 100, 240). This bounds grid size and avoids implicit spacing halving. Require at least two cells per dimension. Initial protection defines the domain before moving binding. Later protection captures the accepted preview without changing the domain. Moving edits share a fixed original-coordinate system and cached reduced Cholesky factor. The editor first checks moving curves to 0.05 original px. If needed, the preview allows up to half a preview pixel between samples. Curved protection always retains its 0.002 original px budget. Straight guard chords are stationary to numerical tolerance. Sharp, clustered, near-border or large-scale edits may be rejected. Hard samples and protection retain their original tolerances.
-- NFR-PERF-012, NFR-QUAL-001/003/014/019. Keep the encoded file snapshot and one immutable RGB8 preview, longest side up to 1024. The WPF decoder ignores profiles. EXIF orientation is unhandled. Reject unsupported pixel formats and multiple frames. Render by scaling both triangles into raster coordinates, then bilinearly sampling encoded RGB once from that preview. Never sample a previous correction. No RGB16, transparency, color-managed display, full-resolution detail tiles or final renderer.
+- NFR-PERF-012, NFR-QUAL-001/003/014/019. Keep the encoded file snapshot and one immutable RGB8 preview, longest side up to 1024. The WPF decoder ignores profiles. EXIF orientation is unhandled. Reject unsupported pixel formats and multiple frames. Render by scaling both triangles into raster coordinates, then bilinearly sampling encoded RGB once from that preview. Never sample a previous correction. M5 adds full-resolution inspection and standalone export. RGB16, transparency and color-managed display remain open.
 - The UI captures a provisional path. One worker runs at a time per editor. Session forks copy mutable binding records, share frozen correspondences and reuse factors serially. During a solve the newest pointer path replaces the waiting draft. During the same drag, display completed validated frames while keeping the newest pointer overlay, then solve the newest waiting path. The photo can briefly trail the overlay. Release issues a new revision immediately. Supersession cancels pending work and checks the revision again on the dispatcher before publishing pixels and geometry. Individual factorizations, decode and bitmap creation remain noninterruptible. Dragging the selected stroke within 6 device-independent units translates it from its starting geometry. Controls take priority within 9 units. Unbound translation changes only the trace (FR-CURVE-019, FR-TRANS-001). Memory budgets and sustained latency need further work.
 
 ## Verification · 14 December 2026

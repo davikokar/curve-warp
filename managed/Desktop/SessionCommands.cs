@@ -34,7 +34,7 @@ public partial class Editor
         ResetAll.IsEnabled=settled && State!.Features.Length>0;
         FullExport.IsEnabled=ApplyPreview.IsEnabled=settled;
         FullExport.ToolTip=State==null ? "Export a new full-resolution RGB8 PNG or JPEG"
-            : $"New {State.Photo.Width} × {State.Photo.Height} bicubic RGB8 PNG or JPEG without overlays";
+            : $"New {State.Photo.Width} × {State.Photo.Height} RGB8 PNG or JPEG · {MethodPicker.SelectedItem}";
         ApplyPreview.ToolTip=State==null ? "Save a separate RGB8 preview PNG"
             : $"New {State.Photo.RasterWidth} × {State.Photo.RasterHeight} RGB8 PNG, without overlays or profile";
     }
@@ -129,6 +129,7 @@ public partial class Editor
     internal void ClearSession()
     {
         queue.Cancel();
+        StopPreparation();
         history.Clear();
         anchors.Clear();
         adjacent=transaction=null;

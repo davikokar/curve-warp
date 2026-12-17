@@ -135,6 +135,13 @@ public sealed class Session
         return new(Photo,next,candidate,pixels,geometry);
     }
 
+    public Session PrepareEdit(CancellationToken token=default)
+    {
+        var candidate=engine.Fork();
+        candidate.PrepareEdit(token);
+        return new(Photo,Features,candidate,pixels,Geometry);
+    }
+
     public Session Edit(int id,Trace path,CancellationToken token=default,bool allowApproximation=true)
     {
         token.ThrowIfCancellationRequested();

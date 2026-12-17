@@ -99,6 +99,27 @@ Automatic radius, correspondence or active validity constraints may change the m
 
 ## 5. Geometry validity and rendering
 
+### Interpolation comparison · M5b.2
+
+Each method evaluates the same inverse location in encoded RGB. Before clamping to the source sample range, copy stationary faces and centers with less than 1e-9 px displacement on both axes. This matters for Mitchell, which can smooth even at integer positions. Keep the full-image boundary rule when inspecting a crop. Round and clip once.
+
+| Choice | Separable sampling per axis |
+|---|---|
+| Bicubic (Catmull–Rom) | Four samples with the existing cubic below. Default. |
+| Bilinear | Two samples with the interactive linear weights applied to original pixels. |
+| Mitchell–Netravali | Four samples, B = C = 1/3. For absolute distance d below 1 use (16 − 36d² + 21d³)/18. From 1 to 2 use (32 − 60d + 36d² − 7d³)/18. |
+| Lanczos 3 | Six samples, sinc(d) sinc(d/3) for d below 3, with sinc(d) = sin(πd)/(πd) and sinc(0) = 1. |
+
+Normalize Mitchell and Lanczos weights per axis to preserve constants in the fixed-footprint sampler.
+
+### Adaptive anti-aliasing · M5b.3
+
+For each triangle compute the derivative J of the inverse affine map in source pixels per output pixel. The eigenvectors of J Jᵀ give the source directions and the square roots of its eigenvalues give their scales s. This detects squeezing even if stretching in another direction preserves area.
+
+Use unit filter width through s = 1.25. For each direction set t = clamp(4(s − 1.25), 0, 1) and multiply the kernel width by 1 + (min(s, 8) − 1)t²(3 − 2t). The transition reaches full width at 1.5. If both widths are one, use the existing sampler. Otherwise transform each source offset by the inverse of this symmetric stretch and multiply the two selected kernel weights. Replicate edge samples, normalize by the sum of all weights and round and clip once. Preserve the stationary face and unchanged center rules.
+
+The 8× cap bounds sampling work. Residual aliasing can remain beyond the cap or at preserved centers. Filter widths can vary across triangle edges. See `benchmarks/anti_alias.py` for synthetic and photographic comparisons.
+
 ### Standalone final RGB8 sampling · M5a
 
 [FinalRenderer](../managed/Engine/FinalRenderer.cs) partitions the original output into 128 × 128 pixel tiles and bins destination triangles in mesh order. Inside each tile the first face containing a center owns it, with the preview's 1e-10 barycentric allowance. Reject incomplete coverage and nonfinite or collapsed area ratios (≤ 1e-6). Skip sampling for identity and copy stationary faces exactly. Workers own disjoint output pixels and read across tile boundaries from one original buffer.

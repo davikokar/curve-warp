@@ -335,6 +335,16 @@ public sealed class BezierSession
         return next;
     }
 
+    // Only the frozen source layout determines the factor. No target or map changes here.
+    public void PrepareEdit(CancellationToken token=default)
+    {
+        token.ThrowIfCancellationRequested();
+        if (prepared!=null) return;
+        EnsureDomain(token);
+        prepared=PrepareConstraints(token);
+        Preparations++;
+    }
+
     private ConstrainedBending PrepareConstraints(CancellationToken token)
     {
         var points=curves.SelectMany(c=>c.Samples.Select(s=>s.Source)).ToArray();
@@ -402,12 +412,7 @@ public sealed class BezierSession
         int iterations = 0;
         if (edited==null || !curves.All(c => Same(Requested(c),c.AtBind)))
         {
-            EnsureDomain(token);
-            if (prepared == null)
-            {
-                prepared = PrepareConstraints(token);
-                Preparations++;
-            }
+            PrepareEdit(token);
             var targets = new List<Point>();
             foreach (var curve in curves)
             {
@@ -420,7 +425,7 @@ public sealed class BezierSession
                     targets.Add(r.Offset ? s.Initial+p : p);
                 }
             }
-            accepted = prepared.Solve(targets.ToArray(),token,metric,out iterations);
+            accepted = prepared!.Solve(targets.ToArray(),token,metric,out iterations);
             (error,protection)=CheckCurves(accepted,Requested,limit,token);
         }
         if (error>limit) throw new CurveAccuracyException("The saved binding exceeds the requested precision.");

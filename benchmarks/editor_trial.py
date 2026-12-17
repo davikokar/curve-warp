@@ -33,6 +33,12 @@ with Image.open(folder / "preview.bend-full.JPEG") as jpg:
     error, similarity = report("JPEG vs lossless export", ref, np.asarray(jpg))
     assert error < 4 and similarity > .95
 corrected = np.fromfile(result, dtype=np.uint8).reshape(reference.shape)
+for method in ("Bilinear", "CatmullRom", "Mitchell", "Lanczos3"):
+    rendered = np.fromfile(str(result)+"."+method, dtype=np.uint8).reshape(reference.shape)
+    error, similarity = report(method, reference, rendered)
+    assert similarity > .95 and error < 4
+    if method == "Bilinear":
+        assert np.array_equal(rendered, corrected)
 before, baseline = report("input", reference, image)
 after, score = report("editor", reference, corrected)
 if after >= before or score <= baseline:

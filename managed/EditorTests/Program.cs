@@ -4,12 +4,16 @@ using System.IO.Compression;
 using System.Text.Json.Nodes;
 using System.Security.Cryptography;
 using Key=System.Windows.Input.Key;
+using Mod=System.Windows.Input.ModifierKeys;
+using MouseButton=System.Windows.Input.MouseButton;
+using Cursors=System.Windows.Input.Cursors;
 using System.Windows.Threading;
 using System.Windows.Controls;
 using System.Windows.Media.Imaging;
 using CurveWarp.Desktop;
 using CurveWarp.Editing;
 using CurveWarp.Geometry;
+using CurveWarp.Imaging;
 using Trace=CurveWarp.Editing.Trace;
 
 static class Program
@@ -199,6 +203,21 @@ static class Program
         Console.WriteLine($"Edit + bitmap median {times[10]:F2} p95 {times[19]:F2} ms, bound {current.ErrorBound:F6} px");
         using var file=new FileStream(output,FileMode.CreateNew);
         file.Write(current.Pixels);
+        var input=p.Original.ToArray();
+        foreach (var method in Enum.GetValues<Interpolation>())
+        {
+            var rendered=FinalRenderer.Render(joint.Map,input,method:method);
+            File.WriteAllBytes(output+"."+method,rendered);
+            var timings=new List<double>();
+            for (int run=0;run<7;run++)
+            {
+                watch.Restart();
+                var repeat=FinalRenderer.Render(joint.Map,input,method:method);
+                timings.Add(watch.Elapsed.TotalMilliseconds);
+                Check(rendered.SequenceEqual(repeat),"deterministic interpolation");
+            }
+            Console.WriteLine($"{method} median {timings.Order().ElementAt(3):F2} ms, peak {Process.GetCurrentProcess().PeakWorkingSet64/1048576.0:F1} MiB");
+        }
     }
 
     static void BendTrial()
@@ -212,6 +231,22 @@ static class Program
             Point Anchor(int i)=>new(650+4500.0*i/n,1710+rise*Math.Sin(Math.PI*i/n)+114*i);
             Trace trace=new([..Enumerable.Range(0,n).Select(i=>Cubic.Line(Anchor(i),Anchor(i+1)))]);
             var state=new Session(photo).Bind(trace);
+            if (n==3 && rise==330)
+            {
+                var target=trace.MoveLinked(new(1,1),new(0,10));
+                var elapsed=Stopwatch.StartNew();
+                var cold=state.Edit(0,target);
+                double coldMs=elapsed.Elapsed.TotalMilliseconds;
+                elapsed.Restart();
+                var ready=state.PrepareEdit();
+                double prepareMs=elapsed.Elapsed.TotalMilliseconds;
+                elapsed.Restart();
+                var warm=ready.Edit(0,target);
+                Console.WriteLine($"6000x4000 cold {coldMs:F1} ms, prepare {prepareMs:F1} ms, prepared edit {elapsed.Elapsed.TotalMilliseconds:F1} ms");
+                Check(ready.Map==state.Map && ready.Preparations==1 && warm.Preparations==1 &&
+                    Enumerable.Range(0,100).All(i=>warm.Map.Forward(new(60*i,2000))==
+                        cold.Map.Forward(new(60*i,2000))),"prepared bend equivalence");
+            }
             foreach (int dy in new[]{10,30,60,120,240,480,960,1440,1920})
             {
                 var target=trace.MoveLinked(new(n/2,1),new(0,dy));
@@ -266,14 +301,28 @@ static class Program
         Console.WriteLine($"Smooth radius 100, 5 px translation, profile and cap max error {max:F6} px");
         Check(max<=.1,"smooth falloff profile");
         state.ValidateFinal();
-        var final=CurveWarp.Imaging.FinalRenderer.Render(state.Map,bytes);
+        var finals=Enum.GetValues<Interpolation>().Select(method=>
+        {
+            Check(FinalRenderer.Render(local.Map,bytes,method:method).SequenceEqual(bytes),"exact identity");
+            return FinalRenderer.Render(state.Map,bytes,method:method);
+        }).ToArray();
+        var final=finals[0];
+        foreach (var snapshot in new[]{local,state})
+        {
+            var region=CurveWarp.Imaging.FinalRenderer.RenderRegion(snapshot.Map,bytes,73,97,427,403);
+            for (int y=0;y<403;y++)
+                Check(region.AsSpan(y*427*3,427*3).SequenceEqual((snapshot.Map.Identity ? bytes : final)
+                    .AsSpan(((97+y)*500+73)*3,427*3)),"odd region through bottom right");
+        }
+        Reject(()=>CurveWarp.Imaging.FinalRenderer.RenderRegion(state.Map,bytes,499,0,2,1),"outside region");
         for (int y=0;y<500;y++)
         for (int x=0;x<500;x++)
         {
             var p=new Point(x+.5,y+.5);
             if ((p-new Point(Math.Clamp(p.X,150,350),200)).Length<100) continue;
             int offset=3*(500*y+x);
-            Check(final.AsSpan(offset,3).SequenceEqual(bytes.AsSpan(offset,3)),"unchanged final exterior");
+            foreach (var image in finals)
+                Check(image.AsSpan(offset,3).SequenceEqual(bytes.AsSpan(offset,3)),"unchanged final exterior");
             Check(state.Pixels.Slice(offset,3).SequenceEqual(bytes.AsSpan(offset,3)),"unchanged exterior");
         }
         Check(state.SetRadius(0,null).Pixels.SequenceEqual(bound.Edit(0,moved).Pixels),"restore unrestricted");
@@ -595,6 +644,22 @@ static class Program
         panel.Arrange(new(0,0,1100,720));
         var original=PhotoFile.Bitmap(photo,photo.Original);
         window.SetPhoto(new(photo),original,"large.jpg");
+        Check(window.ViewShortcut(Key.D1,Mod.Control),"Ctrl+1");
+        Point blank=new(200,200);
+        var startView=window.Canvas.View;
+        Check(window.Canvas.Cursor==Cursors.Cross && !window.PanGesture(MouseButton.Left),
+            "zoom preserves drawing");
+        var click=startView.Image(blank);
+        window.AddAnchor(click);
+        window.BeginPan(blank,MouseButton.Right);
+        Check(window.Canvas.Cursor==PanCursor.OpenHand && PanCursor.OpenHand!=Cursors.Hand,"open palm on press");
+        var end=blank+new Point(40,20);
+        window.FinishPan(end,MouseButton.Right);
+        Check(window.Canvas.View!=startView &&
+            window.Canvas.First==click && window.Canvas.Draft==null && window.Canvas.Cursor==Cursors.Cross,
+            "right drag leaves unfinished trace intact");
+        window.ClearSession();
+        window.SetPhoto(new(photo),original,"large.jpg");
         void Drain(bool rejected=false)
         {
             var dispatcher=window.Dispatcher;
@@ -643,6 +708,10 @@ static class Program
         for (int i=1;i<=100;i++) window.UpdateDrag(handlePoint+new Point(0,i*.1),0);
         window.EndDrag();
         var refined=window.Canvas.Draft;
+        var refinedWork=window.PendingPreparation!;
+        AwaitFile(refinedWork);
+        Check(refinedWork.Result?.Features[0].Path==refined && window.Canvas.State!.Features.IsEmpty &&
+            window.Canvas.Preview==original,"prepare refined trace without binding");
         Shortcut(Key.Z);
         Check(window.Canvas.Draft==trace && window.Canvas.Preview==original,"undo unbound drag");
         Shortcut(Key.Y);
@@ -667,11 +736,25 @@ static class Program
         BindBow();
         Check(window.Canvas.Preview==original,"display identity");
         var timer=Stopwatch.StartNew();
+        var pending=window.PendingPreparation!;
+        AwaitFile(pending);
+        var cold=window.Canvas.State!;
+        Check(pending.Result?.Preparations==1 && pending.Result.Features[0].Path==cold.Features[0].Path &&
+            cold.Preparations==0 && pending.Result.Map==cold.Map && window.Canvas.Preview==original,
+            "stale draft replaced without changing binding");
+        Console.WriteLine($"JPEG background preparation after bind {timer.Elapsed.TotalMilliseconds:F1} ms");
+        timer.Restart();
         Press((Button)window.Directions.Children[0]);
         Check(window.Canvas.Preview!=original,"display edit");
         Console.WriteLine($"JPEG first WPF command {timer.Elapsed.TotalMilliseconds:F1} ms");
         var accepted=window.Canvas.State!;
         var target=accepted.Features[0].Path;
+        timer.Restart();
+        var reference=cold.Edit(0,target);
+        PhotoFile.Bitmap(photo,reference.Pixels);
+        Console.WriteLine($"JPEG cold edit + bitmap {timer.Elapsed.TotalMilliseconds:F1} ms");
+        Check(accepted.Preparations==1 && accepted.Pixels.SequenceEqual(reference.Pixels) &&
+            window.PendingPreparation==null,"prepared edit matches cold render");
         var latest=target.Transform(p=>p+new Point(0,2));
         window.Request(target.Transform(p=>p+new Point(0,1000)));
         window.Request(latest);
@@ -759,7 +842,9 @@ static class Program
         for (int i=0;i<=3;i++)
             window.AddAnchor(new Point(650+1500*i,1710+i*114)*scale);
         Press(window.Finish);
+        var speculative=window.PendingPreparation!;
         Press(window.BindButton);
+        Check(window.PendingPreparation==speculative,"reuse preparation through bind");
         var joined=window.Canvas.State!;
         var source=joined.Features[0].Path;
         var arm=window.Canvas.View.Screen(source.Parts[1].B);
@@ -767,6 +852,7 @@ static class Program
         window.UpdateDrag(arm+shift,System.Windows.Input.ModifierKeys.Alt);
         Check(window.Canvas.Draft!.Parts[0]==source.Parts[0],"Alt leaves opposite arm alone");
         Press(window.Discard);
+        Check(window.PendingPreparation==speculative,"cancel drag keeps preparation");
         foreach (var handle in new[]{source.Parts[1].B,source.Parts[0].C})
         {
             var down=window.Canvas.View.Screen(handle);
@@ -808,6 +894,158 @@ static class Program
         Check(window.Canvas.State==approximate && window.Accuracy.Text.Contains("Approximate") &&
             File.Exists(bendFull),window.Status.Text);
         var bentPixels=PhotoExport.Decode(PhotoFile.Load(bendFull),default);
+        var originalPixels=PhotoExport.Decode(photo,default);
+        void Inspect(bool compare)
+        {
+            AwaitFile(window.InspectionPending);
+            var detail=window.Canvas.Detail ?? throw new Exception("Missing detail "+window.DetailStatus.ToolTip);
+            var rect=detail.Bounds;
+            var bitmap=compare ? detail.Original : detail.Corrected;
+            byte[] data=new byte[rect.Width*rect.Height*3];
+            bitmap.CopyPixels(data,rect.Width*3,0);
+            Check(window.Canvas.Compare==compare && window.DetailStatus.Text=="Full resolution","inspection state");
+            for (int y=0;y<rect.Height;y++)
+                Check(data.AsSpan(y*rect.Width*3,rect.Width*3).SequenceEqual((compare ? originalPixels : bentPixels)
+                    .AsSpan(((rect.Y+y)*photo.Width+rect.X)*3,rect.Width*3)),"inspection matches full image");
+        }
+        var inspectionTimer=Stopwatch.StartNew();
+        Press(window.ActualButton);
+        Inspect(false);
+        var firstDetail=window.Canvas.Detail!;
+        Console.WriteLine($"Actual {firstDetail.Bounds}, cold {inspectionTimer.ElapsedMilliseconds} ms");
+        var dpi=System.Windows.Media.VisualTreeHelper.GetDpi(window.Canvas).DpiScaleX;
+        Check(Math.Abs(window.Canvas.View.Scale*dpi-1)<1e-9,"actual device scale");
+        void CheckScreen(byte[] expected)
+        {
+            panel.UpdateLayout();
+            var screen=new RenderTargetBitmap((int)Math.Ceiling(panel.ActualWidth*dpi),
+                (int)Math.Ceiling(panel.ActualHeight*dpi),96*dpi,96*dpi,System.Windows.Media.PixelFormats.Pbgra32);
+            screen.Render(panel);
+            var corner=window.Canvas.TranslatePoint(default,panel);
+            var area=firstDetail.Bounds;
+            var row=new byte[area.Width*4];
+            for (int y=1;y<area.Height-1;y++)
+            {
+                screen.CopyPixels(new((int)Math.Round(corner.X*dpi),(int)Math.Round(corner.Y*dpi)+y,area.Width,1),
+                    row,row.Length,0);
+                for (int x=1;x<area.Width-1;x++)
+                {
+                    int i=3*((area.Y+y)*photo.Width+area.X+x);
+                    if (row[4*x]!=expected[i+2] || row[4*x+1]!=expected[i+1] || row[4*x+2]!=expected[i])
+                        throw new Exception($"Actual screen mismatch at {x},{y}, DPI scale {dpi}, origin {corner}, area {area}");
+                }
+            }
+        }
+        Press(window.Overlays);
+        CheckScreen(bentPixels);
+        Check(window.AntiAlias.IsChecked==true,"adaptive filtering defaults on");
+        window.AntiAlias.IsChecked=false;
+        AwaitFile(window.InspectionPending);
+        var plain=FinalRenderer.Render(approximate.Map,originalPixels,antiAlias:false);
+        CheckScreen(plain);
+        var plainPath=Path.ChangeExtension(output,"plain.png");
+        AwaitFile(window.SaveFull(plainPath));
+        Check(PhotoExport.Decode(PhotoFile.Load(plainPath),default).SequenceEqual(plain),"unfiltered export");
+        int changedChannels=plain.Where((value,i)=>value!=bentPixels[i]).Count();
+        Check(changedChannels>0 && changedChannels<plain.Length,"selective filtering on bent photograph");
+        Console.WriteLine($"Adaptive bend changed {changedChannels} channels");
+        window.AntiAlias.IsChecked=true;
+        Inspect(false);
+        Check(window.Canvas.State==approximate,"anti-alias preserves accepted correction");
+        void HoldBaseline(System.Windows.RoutedEvent evt) =>
+            window.Baseline.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(
+                System.Windows.Input.Mouse.PrimaryDevice,0,MouseButton.Left){RoutedEvent=evt});
+        foreach (var method in new[]{Interpolation.Mitchell,Interpolation.Lanczos3,Interpolation.Bilinear})
+        {
+            window.MethodPicker.SelectedIndex=(int)method;
+            AwaitFile(window.InspectionPending);
+            var filtered=FinalRenderer.Render(approximate.Map,originalPixels,method:method);
+            Check(!filtered.SequenceEqual(bentPixels) && window.Canvas.State==approximate &&
+                window.Baseline.IsEnabled,"comparison preserves accepted frame");
+            CheckScreen(filtered);
+            HoldBaseline(Button.PreviewMouseLeftButtonDownEvent);
+            CheckScreen(bentPixels);
+            HoldBaseline(Button.PreviewMouseLeftButtonUpEvent);
+            CheckScreen(filtered);
+            var selectedPath=Path.ChangeExtension(output,method+".png");
+            AwaitFile(window.SaveFull(selectedPath));
+            Check(PhotoExport.Decode(PhotoFile.Load(selectedPath),default).SequenceEqual(filtered),"chosen export kernel");
+        }
+        window.MethodPicker.SelectedIndex=(int)Interpolation.Lanczos3;
+        window.MethodPicker.SelectedIndex=(int)Interpolation.CatmullRom;
+        Inspect(false);
+        firstDetail=window.Canvas.Detail!;
+        Check(!window.Baseline.IsEnabled,"default restored");
+        Press(window.Overlays);
+        Compare(Button.PreviewMouseLeftButtonDownEvent);
+        Inspect(true);
+        CheckScreen(originalPixels);
+        Compare(Button.PreviewMouseLeftButtonUpEvent);
+        Check(window.Canvas.Detail==firstDetail,"instant full comparison");
+        using var inputSource=new System.Windows.Interop.HwndSource(
+            new System.Windows.Interop.HwndSourceParameters("Curve Warp input test"){WindowStyle=0});
+        void RoutedKey(Key key,bool down)
+        {
+            var e=new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
+                inputSource,Environment.TickCount,key)
+            {
+                RoutedEvent=down ? System.Windows.Input.Keyboard.PreviewKeyDownEvent :
+                    System.Windows.Input.Keyboard.PreviewKeyUpEvent
+            };
+            window.Radius.RaiseEvent(e);
+            Check(e.Handled,"routed shortcut "+key);
+        }
+        RoutedKey(Key.O,true);
+        Check(window.Canvas.Compare,"O holds original");
+        RoutedKey(Key.O,false);
+        Check(!window.Canvas.Compare,"O release");
+        Check(window.ViewShortcut(Key.B,Mod.Control) && window.Canvas.Compare,"Ctrl+B holds original");
+        Check(window.ReleaseComparison(Key.LeftCtrl) && !window.Canvas.Compare,"Ctrl release");
+        Check(!window.ViewShortcut(Key.O,Mod.Control),"Ctrl+O reserved for opening a photo");
+        var onLine=window.Canvas.View.Screen(bend.Parts[1].At(.5));
+        Check(window.Canvas.Cursor==Cursors.Arrow && !window.PanGesture(MouseButton.Left) &&
+            window.PanGesture(MouseButton.Right),"explicit pan gestures only");
+        RoutedKey(Key.Space,true);
+        Check(window.Canvas.Cursor==PanCursor.OpenHand && window.PanGesture(MouseButton.Left),"Space palm");
+        window.BeginPan(onLine,MouseButton.Left);
+        RoutedKey(Key.Space,false);
+        Check(window.Canvas.Cursor==PanCursor.OpenHand,"captured pan keeps palm");
+        var shiftPan=new Point(20,10)*(1/dpi);
+        window.FinishPan(onLine+shiftPan,MouseButton.Left);
+        Check(window.Canvas.Cursor==Cursors.Arrow && window.Canvas.State==approximate,"pan over stroke");
+        var background=window.Canvas.View.Screen(new(770,820));
+        Check(window.AnchorMenu(background)==null,"background allows right pan");
+        window.BeginPan(background,MouseButton.Right);
+        window.FinishPan(background-shiftPan,MouseButton.Right);
+        var menuView=window.Canvas.View;
+        Check(window.AnchorMenu(onLine)?.Items.OfType<MenuItem>().Any(i=>Equals(i.Header,"Insert anchor"))==true,
+            "right press on stroke opens insert menu");
+        var jointPoint=window.Canvas.View.Screen(bend.Parts[1].A);
+        Check(window.AnchorMenu(jointPoint)?.Items.OfType<MenuItem>().Any(i=>Equals(i.Header,"Remove anchor"))==true,
+            "right press on anchor opens edit menu");
+        window.MovePan(jointPoint+shiftPan);
+        Check(window.Canvas.View==menuView && window.Canvas.Cursor==Cursors.Arrow,"menu does not pan");
+        Press(window.Overlays);
+        Check(window.AnchorMenu(onLine)==null,"hidden line allows pan");
+        Press(window.Overlays);
+        inspectionTimer.Restart();
+        window.PanBy(new Point(37,-55)*(1/dpi));
+        window.PanBy(new Point(-81,22)*(1/dpi));
+        Check(window.Canvas.Detail==null,"obsolete crop hidden");
+        Inspect(false);
+        Check(window.Canvas.Detail!.Bounds.X==firstDetail.Bounds.X+44,"latest pan wins");
+        Console.WriteLine($"Pan {inspectionTimer.ElapsedMilliseconds} ms");
+        window.ZoomTo(new(100,130),2);
+        Inspect(false);
+        window.PanBy(new(11,4));
+        RoutedKey(Key.F,true);
+        Check(window.Canvas.Detail==null,"F fits");
+        var fitted=window.Canvas.View;
+        Check(window.Canvas.Cursor==Cursors.Arrow,"fit has no automatic hand");
+        Press(window.ActualButton);
+        Check(window.ViewShortcut(Key.F,Mod.Control) && window.Canvas.View==fitted,"Ctrl+F fits");
+        AwaitFile(window.InspectionPending);
+        Check(window.Canvas.Detail==null && window.Canvas.State==approximate,"fit cancels refinement");
         Check(Editor.OutputPath("sample",1)=="sample.png" && Editor.OutputPath("sample",2)=="sample.jpg" &&
             Editor.OutputPath("sample.JPEG",1)=="sample.JPEG","export extensions");
         var jpeg=Path.ChangeExtension(output,"bend-full.JPEG");
@@ -842,6 +1080,20 @@ static class Program
         Press(window.Redo);
         Check(window.Accuracy.Text.Contains("Approximate") &&
             window.Canvas.State!.Pixels.SequenceEqual(approximate.Pixels),"redo approximate preview");
+
+        Press(window.ActualButton);
+        Inspect(false);
+        var beforeDrag=window.Canvas.Detail;
+        var bendHandle=window.Canvas.View.Screen(bend.Parts[1].B);
+        Check(window.BeginDrag(bendHandle) && window.Canvas.Detail==null,"drag returns to fast preview");
+        window.UpdateDrag(bendHandle+new Point(0,-1),0);
+        window.EndDrag();
+        Drain();
+        AwaitFile(window.InspectionPending);
+        Check(window.Canvas.State!=approximate && window.Canvas.Detail!=null &&
+            window.Canvas.Detail!=beforeDrag,"released edit refines at actual size");
+        Press(window.Undo);
+        Inspect(false);
 
         window.SetPhoto(new(photo),original,"large.jpg");
         window.AddAnchor(new(6,390));

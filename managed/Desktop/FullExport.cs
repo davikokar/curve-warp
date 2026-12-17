@@ -56,12 +56,14 @@ public partial class Editor
             busy || loading || Radius.Text!=CurrentRadius)
             throw new InvalidOperationException("Finish a valid edit before export.");
         var snapshot=State;
+        var method=Method;
+        bool antiAlias=AntiAlias.IsChecked==true;
         return RunSessionWork("Checking final geometry…",async token=>
         {
             IProgress<string> progress=new Progress<string>(message=>{
                 if (sessionWork?.Token==token && !token.IsCancellationRequested) Status.Text=message+" · Esc cancels";
             });
-            await Task.Run(()=>PhotoExport.Save(snapshot,path,token,progress.Report),token);
+            await Task.Run(()=>PhotoExport.Save(snapshot,path,token,progress.Report,method,antiAlias),token);
             return $"Saved {snapshot.Photo.Width} × {snapshot.Photo.Height} RGB8 {PhotoExport.Format(path)} · {path}";
         },onFailure);
     }
@@ -96,7 +98,8 @@ internal static class PhotoExport
         return null;
     }
 
-    internal static void Save(Session state,string path,CancellationToken token,Action<string> report)
+    internal static void Save(Session state,string path,CancellationToken token,Action<string> report,
+        Interpolation method=Interpolation.CatmullRom,bool antiAlias=true)
     {
         if (DestinationError(path,true) is string reason) throw new IOException(reason);
         string format=Format(path);
@@ -109,7 +112,8 @@ internal static class PhotoExport
         report("Decoding original");
         var source=Decode(photo,token,out var profiles);
         report("Rendering full resolution");
-        var pixels=FinalRenderer.Render(state.Map,source,token,p=>report($"Rendering full resolution · {p}%"));
+        var pixels=FinalRenderer.Render(state.Map,source,token,p=>report($"Rendering full resolution · {p}%"),
+            method:method,antiAlias:antiAlias);
         token.ThrowIfCancellationRequested();
         string temp=Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!,Guid.NewGuid().ToString("N")+".tmp");
         report($"Writing {format}");
@@ -190,7 +194,11 @@ internal static class PhotoExport
 
     internal static byte[] Decode(Photo photo,CancellationToken token) => Decode(photo,token,out _);
 
-    private static byte[] Decode(Photo photo,CancellationToken token,out ReadOnlyCollection<ColorContext>? profiles)
+    internal static byte[] DecodeForDisplay(Photo photo,CancellationToken token) =>
+        Decode(photo,token,out _,true);
+
+    private static byte[] Decode(Photo photo,CancellationToken token,out ReadOnlyCollection<ColorContext>? profiles,
+        bool displayOnly=false)
     {
         token.ThrowIfCancellationRequested();
         if (photo.EncodedOriginal.IsDefaultOrEmpty) throw new IOException("Original photograph unavailable.");
@@ -201,7 +209,7 @@ internal static class PhotoExport
         if (decoder.Frames.Count!=1 || frame.PixelWidth!=photo.Width || frame.PixelHeight!=photo.Height ||
             (frame.Format!=PixelFormats.Rgb24 && frame.Format!=PixelFormats.Bgr24 && frame.Format!=PixelFormats.Bgr32))
             throw new NotSupportedException("Export requires a single opaque RGB8 photograph.");
-        profiles=CheckMetadata(decoder,frame,bytes);
+        profiles=displayOnly ? null : CheckMetadata(decoder,frame,bytes);
         var pixels=new byte[checked(photo.Width*photo.Height*3)];
         Copy(frame,pixels,false,token);
         return pixels;

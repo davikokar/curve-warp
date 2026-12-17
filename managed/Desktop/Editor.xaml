@@ -2,7 +2,7 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:CurveWarp.Desktop"
  Title="Curve Warp" Width="1160" Height="790" MinWidth="870" MinHeight="630"
  Background="#25272A" Foreground="#ECEEF1" FontFamily="Segoe UI" FontSize="13"
- PreviewKeyDown="KeyPressed" PreviewKeyUp="KeyReleased" Deactivated="DeactivateEditor">
+ Deactivated="DeactivateEditor">
  <Window.Resources>
   <Style TargetType="Button">
    <Setter Property="Foreground" Value="#F2F3F5"/>
@@ -32,16 +32,17 @@
    <Button x:Name="OpenPhoto" Content="Open photo…" Click="Open" ToolTip="Ctrl+O"/>
    <Button x:Name="OpenSession" Content="Open session…" Click="LoadSession" ToolTip="Open a .curvewarp session (Ctrl+Shift+O)"/>
    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-    <Button Content="Fit" Click="Fit" ToolTip="Fit to window (F)"/>
-    <Button Content="100%" Click="Actual" ToolTip="One original image pixel per display pixel. Preview detail may be reduced."/>
+    <Button x:Name="FitButton" Content="Fit" Click="Fit" ToolTip="Fit to window (Ctrl+F)"/>
+    <Button x:Name="ActualButton" Content="100%" Click="Actual" ToolTip="Inspect original pixels at full resolution (Ctrl+1)"/>
     <Button x:Name="Overlays" Content="Overlays on" Width="110" Click="Toggle" ToolTip="Show or hide curves and controls without changing the correction (Ctrl+H)"/>
-    <Button x:Name="OriginalButton" Content="Hold to see original" Width="155" ToolTip="Hold here or hold O to see the uncorrected photo without curves. Release to return to the preview." PreviewMouseLeftButtonDown="Compare" PreviewMouseLeftButtonUp="Compare" LostMouseCapture="EndCompare"/>
+    <Button x:Name="OriginalButton" Content="Hold to see original" Width="155" ToolTip="Hold here or hold Ctrl+B to see the uncorrected photo without curves. Release to return to the preview." PreviewMouseLeftButtonDown="Compare" PreviewMouseLeftButtonUp="Compare" LostMouseCapture="EndCompare"/>
    </StackPanel>
    <TextBlock x:Name="ComparisonHint" Visibility="Collapsed" Margin="14,0" VerticalAlignment="Center" Foreground="Gold" TextTrimming="CharacterEllipsis"/>
    <TextBlock x:Name="Metadata" Margin="14,0" VerticalAlignment="Center" Foreground="#B8BEC6" TextTrimming="CharacterEllipsis"/>
   </DockPanel>
   <DockPanel DockPanel.Dock="Bottom" Margin="13,8">
    <TextBlock x:Name="Zoom" DockPanel.Dock="Right" Margin="12,0"/>
+   <TextBlock x:Name="DetailStatus" DockPanel.Dock="Right" Width="102" TextAlignment="Right" Foreground="#92D9C2" Margin="4,0"/>
    <TextBlock x:Name="Accuracy" DockPanel.Dock="Right" Foreground="Gold" Margin="8,0"/>
    <TextBlock x:Name="Status" TextWrapping="Wrap" Text="Open a local RGB8 photo to start. This preview editor never writes to the file."/>
   </DockPanel>
@@ -54,7 +55,7 @@
     <Button x:Name="FullExport" Content="Export full resolution…" Click="ExportFull" ToolTipService.ShowOnDisabled="True" Background="#196A92"/>
    </StackPanel>
    <StackPanel DockPanel.Dock="Top">
-   <Button x:Name="Draw" Content="Draw" ToolTip="Start a Bézier trace (P)" Click="Start"/>
+   <Button x:Name="Draw" Content="Draw" ToolTip="Start a Bézier trace (Ctrl+P)" Click="Start"/>
    <Button x:Name="Finish" Content="Finish" ToolTip="Finish tracing (Enter)" Click="Complete"/>
    <Button x:Name="Discard" Content="Cancel" ToolTip="Discard trace or cancel current edit (Esc)" Click="Cancel"/>
    <Button x:Name="Undo" Content="Undo" ToolTip="Undo (Ctrl+Z)" Click="Revert"/>
@@ -99,7 +100,17 @@
    </StackPanel>
    <ListBox x:Name="List" Background="#1E2022" Foreground="White" BorderThickness="0" SelectionChanged="SelectFeature" Margin="3"/>
   </DockPanel>
-  <local:Surface x:Name="Canvas" Focusable="True" ClipToBounds="True" MouseDown="Down"
+  <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,3">
+   <CheckBox x:Name="AntiAlias" Content="Anti-alias" Foreground="White" IsChecked="True"
+     Margin="0,0,10,0" VerticalAlignment="Center" VerticalContentAlignment="Center"
+     ToolTip="Reduce moiré in compressed areas at 100% and above and in full-resolution exports."/>
+   <ComboBox x:Name="MethodPicker" Width="163" VerticalContentAlignment="Center" Margin="0,4,5,4"
+     ToolTip="Used at 100% and above and for full-resolution export. The fast preview stays bilinear."/>
+   <Button x:Name="Baseline" Content="Hold for bicubic" Width="128" Padding="3,5"
+     ToolTipService.ShowOnDisabled="True" ToolTip="Select another method at 100% or above. Hold here or press Ctrl+I for Catmull–Rom."
+     PreviewMouseLeftButtonDown="ShowBaseline" PreviewMouseLeftButtonUp="HideBaseline" LostMouseCapture="HideBaseline"/>
+  </StackPanel>
+  <local:Surface x:Name="Canvas" Focusable="True" ClipToBounds="True" UseLayoutRounding="True" MouseDown="Down"
     MouseMove="Move" MouseUp="Up" MouseWheel="Wheel" LostMouseCapture="LostPointer" SizeChanged="Resize"/>
  </DockPanel>
 </Window>

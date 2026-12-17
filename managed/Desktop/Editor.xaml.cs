@@ -34,8 +34,17 @@ public partial class Editor : Window
     public Editor()
     {
         InitializeComponent();
+        MethodPicker.ItemsSource=new[]{"Bicubic (Catmull–Rom)","Bilinear","Mitchell–Netravali","Lanczos 3"};
+        MethodPicker.SelectedIndex=0;
+        MethodPicker.SelectionChanged+=(_,_)=>Refresh();
+        AntiAlias.Checked+=(_,_)=>Refresh();
+        AntiAlias.Unchecked+=(_,_)=>Refresh();
+        AddHandler(PreviewKeyDownEvent,new KeyEventHandler(KeyPressed),true);
+        AddHandler(PreviewKeyUpEvent,new KeyEventHandler(KeyReleased),true);
+        Activated+=(_,_)=>{ if (!IsKeyboardFocusWithin) Canvas.Focus(); };
         RenderOptions.SetBitmapScalingMode(Canvas,BitmapScalingMode.HighQuality);
-        Closed+=(_,_)=>{ queue.Cancel(); sessionWork?.Cancel(); };
+        Closed+=(_,_)=>{ queue.Cancel(); StopPreparation(); sessionWork?.Cancel(); StopInspection(); };
+        DpiChanged+=(_,_)=>Refresh();
         Refresh();
     }
 
@@ -66,7 +75,7 @@ public partial class Editor : Window
         Accuracy.Text=!Canvas.Compare && State is { Approximate:true } current
             ? $"Approximate · ≤ {Math.Ceiling(current.ErrorBound*100)/100:F2} original px":"";
         List.IsEnabled=ready && !drawing && Canvas.Draft==null;
-        Canvas.Cursor=drawing?Cursors.Cross:drag is { Id:null }?Cursors.SizeAll:Cursors.Arrow;
+        if (IsActive && Keyboard.FocusedElement==null) Canvas.Focus();
         UpdateTools(idle);
         Overlays.IsEnabled=!loading && State!=null && !Canvas.Compare && Canvas.References==null;
         Overlays.Content=Canvas.Hidden?"Overlays off":"Overlays on";
@@ -78,6 +87,10 @@ public partial class Editor : Window
         if (Canvas.Compare) ComparisonHint.Text=State?.Map.Identity==true
             ?"Original · No correction yet":"Uncorrected photo · Release to return";
         Zoom.Text=State==null?"":$"{Canvas.View.Scale*VisualTreeHelper.GetDpi(Canvas).DpiScaleX:P0}";
+        UpdateInspection();
+        AntiAlias.IsEnabled=MethodPicker.IsEnabled=idle;
+        UpdateBaseline();
+        UpdateCursor();
         if (message!=null)
         {
             Status.Text=message;
@@ -113,6 +126,7 @@ public partial class Editor : Window
         photoName=name;
         Title="Curve Warp";
         queue.Cancel();
+        StopPreparation();
         history.Clear();
         anchors.Clear();
         adjacent=transaction=null;
@@ -134,6 +148,7 @@ public partial class Editor : Window
 
     private void ShowFrame(Frame frame)
     {
+        if (preparation?.State!=frame.State) StopPreparation();
         Canvas.State=frame.State;
         Canvas.Preview=frame.Image;
     }
@@ -149,14 +164,15 @@ public partial class Editor : Window
     private void Resize(object sender,SizeChangedEventArgs e)
     {
         if (fit) Fit(sender,e);
+        else Refresh();
     }
 
     private void Actual(object sender,RoutedEventArgs e) =>
         ZoomTo(Center,1/VisualTreeHelper.GetDpi(Canvas).DpiScaleX);
 
-    private void ZoomTo(P pivot,double scale)
+    internal void ZoomTo(P pivot,double scale)
     {
-        if (State==null || drag!=null) return;
+        if (State==null || drag!=null || pan!=null) return;
         fit=false;
         Canvas.View=Canvas.View.Zoom(pivot,scale);
         Refresh();
@@ -192,6 +208,10 @@ public partial class Editor : Window
 
     private void DeactivateEditor(object sender,EventArgs e)
     {
+        spaceHeld=false;
+        if (pan!=null) EndDrag();
+        comparisonKey=Key.None;
+        HideBaseline(sender,e);
         Canvas.Compare=false;
         if (drag!=null) Cancel(sender,new RoutedEventArgs());
         Refresh();
@@ -216,6 +236,7 @@ public partial class Editor : Window
         drawing=false;
         anchors.Clear();
         history.Record(new(State!.Capture(),priorSelection),Unbound());
+        StartPreparation(State,Canvas.Draft);
         Refresh("Refine the trace, then bind it or protect it.");
     }
 
@@ -267,7 +288,11 @@ public partial class Editor : Window
         }
         else
         {
-            if (!drawing && Canvas.Selected<0 && Canvas.Draft!=null) history.DiscardTrace();
+            if (!drawing && Canvas.Selected<0 && Canvas.Draft!=null)
+            {
+                StopPreparation();
+                history.DiscardTrace();
+            }
             anchors.Clear();
             Canvas.Draft=null;
             Canvas.First=null;
@@ -310,6 +335,9 @@ public partial class Editor : Window
             Canvas.Draft=destination.Draft;
             Canvas.First=destination.First;
             DisplayFeatures(frame,destination.Selected);
+            if (!drawing && Canvas.Selected<0 && Canvas.Draft!=null)
+                StartPreparation(frame.State,Canvas.Draft);
+            else if (preparation?.Draft!=null) StopPreparation();
             Refresh(redo?"Change redone.":"Change undone.");
         }
         var saved=destination.Session;
@@ -333,6 +361,46 @@ public partial class Editor : Window
         }
     }
 
+    // A speculative bind lives only on a private fork. The real Bind still validates
+    // the trace and publishes immediately, independently of numerical preparation.
+    private record Preparation(Session State,Trace? Draft,CancellationTokenSource Stop,Task<Session?> Work);
+    private Preparation? preparation;
+    internal Task<Session?>? PendingPreparation => preparation?.Work;
+
+    private void StopPreparation()
+    {
+        if (preparation==null) return;
+        preparation.Stop.Cancel();
+        preparation.Stop.Dispose();
+        preparation=null;
+    }
+
+    private void StartPreparation(Session state,Trace? draft)
+    {
+        var previous=PendingPreparation;
+        StopPreparation();
+        var stop=new CancellationTokenSource();
+        var token=stop.Token;
+        async Task<Session?> Prepare()
+        {
+            // Factorization itself cannot be interrupted. Limit speculative work to one at a time.
+            if (previous!=null) await previous.ConfigureAwait(false);
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                var bound=draft==null ? state : state.Bind(draft,token:token);
+                return bound.PrepareEdit(token);
+            }
+            catch (Exception ex)
+            {
+                // The normal edit path retries and reports any real solver error.
+                if (!token.IsCancellationRequested) Debug.WriteLine(ex);
+                return null;
+            }
+        }
+        preparation=new(state,draft,stop,Task.Run(Prepare));
+    }
+
     private void Bind(object sender,RoutedEventArgs e) => CaptureTrace(false);
     private void Protect(object sender,RoutedEventArgs e)
     {
@@ -352,6 +420,10 @@ public partial class Editor : Window
         {
             adjacent=new(state,image);
             history.Record(before,new(frame.State.Capture(),frame.State.Features.Length-1));
+            if (!protect && preparation is { } ready && ready.State==state && ReferenceEquals(ready.Draft,path))
+                preparation=ready with { State=frame.State,Draft=null };
+            else if (frame.State.Features.Any(f=>!f.Protected))
+                StartPreparation(frame.State,null);
             ShowFrame(frame);
             busy=false;
             Canvas.Draft=null;
@@ -406,9 +478,12 @@ public partial class Editor : Window
         busy=true;
         var timer=Stopwatch.StartNew();
         Refresh("Updating preview…");
+        var warm=preparation is { Draft:null } p && p.State==state ? p.Work : null;
         queue.Submit(token=>
         {
-            var next=state.Edit(id,path,token);
+            // Cancelling a pointer revision only cancels its wait, so mouse-up can reuse the work.
+            var source=warm?.WaitAsync(token).GetAwaiter().GetResult() ?? state;
+            var next=source.Edit(id,path,token);
             return new(next,PhotoFile.Bitmap(next.Photo,next.Pixels));
         },frame=>
         {
@@ -451,11 +526,16 @@ public partial class Editor : Window
         if (State==null || loading || Canvas.Compare || drag!=null || pan!=null || referenceDrag>=0) return;
         Canvas.Focus();
         P q=Pointer(e),p=Canvas.View.Image(q);
-        if (e.ChangedButton==MouseButton.Middle || Keyboard.IsKeyDown(Key.Space))
+        if (e.ChangedButton==MouseButton.Right && AnchorMenu(q) is { } menu)
         {
-            pan=q;
-            Canvas.CaptureMouse();
-            Refresh();
+            e.Handled=true;
+            menu.IsOpen=true;
+            return;
+        }
+        if (PanGesture(e.ChangedButton))
+        {
+            if (Canvas.CaptureMouse()) BeginPan(q,e.ChangedButton);
+            e.Handled=true;
             return;
         }
         if (busy || Canvas.Hidden) return;
@@ -468,17 +548,14 @@ public partial class Editor : Window
             Refresh();
             return;
         }
-        if (e.ChangedButton==MouseButton.Right && !drawing && !Canvas.Invalid)
-        {
-            AnchorMenu(q);
-            return;
-        }
         if (e.ChangedButton!=MouseButton.Left) return;
         if (drawing)
         {
             AddAnchor(p);
             return;
         }
+        int hit=CurveAt(q);
+        if (hit>=0 && hit!=Canvas.Selected) List.SelectedIndex=hit;
         if (BeginDrag(q) && !Canvas.CaptureMouse()) Cancel(sender,new RoutedEventArgs());
     }
 
@@ -486,15 +563,8 @@ public partial class Editor : Window
     {
         if (State==null || drawing || busy || Canvas.Hidden || Canvas.Compare ||
             !Editable || Active is not Trace trace) return false;
+        if (!HitTrace(trace,screen,out var control)) return false;
         var p=Canvas.View.Image(screen);
-        Control? control=null;
-        foreach (var (id,pos) in trace.Controls().OrderBy(c=>(c.Position-p).Length))
-        {
-            if ((pos-p).Length*Canvas.View.Scale>9) break;
-            control=id;
-            break;
-        }
-        if (control==null && !Canvas.HitsStroke(trace,screen)) return false;
         drag=new(trace,control,p,new(State,Canvas.Preview!));
         Refresh();
         return true;
@@ -519,15 +589,16 @@ public partial class Editor : Window
     private void Move(object sender,MouseEventArgs e)
     {
         var q=Pointer(e);
-        if (pan is P previous)
-        {
-            fit=false;
-            Canvas.View=Canvas.View.Pan(q-previous);
-            pan=q;
-            Refresh();
-        }
+        if (pan!=null) MovePan(q);
         else if (referenceDrag>=0) PlaceReference(referenceDrag,Canvas.View.Image(q));
         else if (drag!=null) UpdateDrag(q,Keyboard.Modifiers);
+    }
+
+    internal void PanBy(P delta)
+    {
+        fit=false;
+        Canvas.View=Canvas.View.Pan(delta);
+        Refresh();
     }
 
     internal void UpdateDrag(P screen,ModifierKeys modifiers)
@@ -554,13 +625,23 @@ public partial class Editor : Window
             Refresh();
             return;
         }
+        if (pan!=null)
+        {
+            FinishPan(Pointer(e),e.ChangedButton);
+            e.Handled=true;
+            return;
+        }
+        if (e.ChangedButton!=MouseButton.Left) return;
         EndDrag();
     }
 
     internal void EndDrag()
     {
         if (drag!=null && Canvas.Selected<0)
+        {
             history.Record(Unbound() with { Draft=drag.Start },Unbound());
+            StartPreparation(State!,Canvas.Draft);
+        }
         bool final=drag!=null && Canvas.Selected>=0 && Canvas.Draft!=null;
         pan=null;
         drag=null;
@@ -584,14 +665,32 @@ public partial class Editor : Window
             if (e.Key==Key.Escape && sessionWork!=null) { Cancel(sender,e); e.Handled=true; }
             return;
         }
-        bool ctrl=Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
+        if (e.Key==Key.Space && State!=null)
+        {
+            spaceHeld=true;
+            UpdateCursor();
+            e.Handled=true;
+            return;
+        }
+        if (e.Key==Key.I && Keyboard.Modifiers==ModifierKeys.Control && Baseline.IsEnabled)
+        {
+            ShowBaseline(sender,e);
+            e.Handled=true;
+            return;
+        }
+        if (ViewShortcut(e.Key,Keyboard.Modifiers,e.IsRepeat))
+        {
+            e.Handled=true;
+            return;
+        }
+        bool ctrl=Keyboard.Modifiers==ModifierKeys.Control;
         if (ctrl && e.Key==Key.S && SaveSession.IsEnabled)
         {
             e.Handled=true;
             if (!e.IsRepeat) StoreSession(sender,e);
             return;
         }
-        if (ctrl && e.Key==Key.O && Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) && OpenSession.IsEnabled)
+        if (e.Key==Key.O && Keyboard.Modifiers==(ModifierKeys.Control|ModifierKeys.Shift) && OpenSession.IsEnabled)
         {
             e.Handled=true;
             if (!e.IsRepeat) LoadSession(sender,e);
@@ -610,15 +709,12 @@ public partial class Editor : Window
             e.Handled=true;
             return;
         }
-        if (ctrl && e.Key==Key.O) Open(sender,e);
-        else if (ctrl && e.Key==Key.H) Toggle(sender,e);
-        else if (e.Key==Key.O && drag==null && State!=null) { Canvas.Compare=true; Refresh(); }
-        else if (e.Key==Key.F && drag==null) Fit(sender,e);
+        if (ctrl && e.Key==Key.O) { if (!e.IsRepeat && OpenPhoto.IsEnabled) Open(sender,e); }
+        else if (ctrl && e.Key==Key.H) { if (!e.IsRepeat) Toggle(sender,e); }
         else if (e.Key==Key.Escape && Discard.IsEnabled) Cancel(sender,e);
         else if (e.Key==Key.Delete && DeleteButton.IsEnabled && !e.IsRepeat) DeleteCurve(sender,e);
         else if (e.Key==Key.Enter && Canvas.References!=null && TwoPoints.IsEnabled) ReferenceCommand(sender,e);
         else if (e.Key==Key.Enter && Finish.IsEnabled) Complete(sender,e);
-        else if (e.Key==Key.P && Draw.IsEnabled) StartDrawing();
         else return;
         e.Handled=true;
     }
@@ -633,6 +729,13 @@ public partial class Editor : Window
 
     private void KeyReleased(object sender,KeyEventArgs e)
     {
-        if (e.Key==Key.O) { Canvas.Compare=false; Refresh(); }
+        if (e.Key is Key.I or Key.LeftCtrl or Key.RightCtrl) HideBaseline(sender,e);
+        if (e.Key==Key.Space && spaceHeld)
+        {
+            spaceHeld=false;
+            UpdateCursor();
+            e.Handled=true;
+        }
+        if (ReleaseComparison(e.Key)) e.Handled=true;
     }
 }

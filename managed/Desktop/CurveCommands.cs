@@ -97,14 +97,27 @@ public partial class Editor
             Canvas.Draft=change(Canvas.Draft!);
             Canvas.First=Canvas.Draft.Parts[0].A;
             history.Record(before,Unbound());
+            StartPreparation(State!,Canvas.Draft);
             Refresh("Trace updated.");
         }
         catch (ArgumentException ex) { Refresh(ex.Message,true); }
     }
 
-    private void AnchorMenu(P screen)
+    internal ContextMenu? AnchorMenu(P screen)
     {
-        if (!Editable || Active is not Trace trace) return;
+        if (State==null || busy || drawing || Canvas.Hidden || Canvas.Invalid || Canvas.References!=null)
+            return null;
+        // Decide on press, before mouse capture. Only the active trace displays anchors.
+        bool HitsAnchor(Trace path) => path.Controls().Any(c=>c.Id.Slot is 0 or 3 &&
+            (Canvas.View.Screen(c.Position)-screen).Length<=9);
+        if (Active is not Trace current || !Editable || !(HitsAnchor(current) || Canvas.HitsStroke(current,screen)))
+        {
+            if (!List.IsEnabled || Canvas.Draft!=null) return null;
+            int hit=StrokeAt(screen);
+            if (hit<0) return null;
+            List.SelectedIndex=hit;
+        }
+        if (Active is not Trace trace) return null;
         var state=State;
         int selected=Canvas.Selected;
         var menu=new ContextMenu { PlacementTarget=Canvas };
@@ -117,6 +130,11 @@ public partial class Editor
                     action();
             };
             menu.Items.Add(item);
+        }
+        if (selected>=0 && state.Features[selected].Protected)
+        {
+            Add("Unbind protected feature",()=>UnbindCurve(this,new RoutedEventArgs()));
+            return menu;
         }
         var p=Canvas.View.Image(screen);
         var anchor=trace.Controls().Where(c=>c.Id.Slot is 0 or 3).MinBy(c=>(c.Position-p).Length);
@@ -137,10 +155,9 @@ public partial class Editor
         }
         else
         {
-            if (!Canvas.HitsStroke(trace,screen)) return;
             var (part,t)=trace.Nearest(p);
             Add("Insert anchor",()=>InsertAnchor(part,t),t>0 && t<1);
         }
-        menu.IsOpen=true;
+        return menu;
     }
 }

@@ -11,6 +11,8 @@ public sealed class Surface : FrameworkElement
     internal Viewport View;
     internal Session? State;
     internal BitmapSource? Original,Preview;
+    internal InspectionFrame? Detail;
+    internal bool ShowBaseline;
     internal int Selected=-1;
     internal bool Compare,Hidden,Invalid,ShowSources;
     internal bool ShowGrid;
@@ -75,7 +77,13 @@ public sealed class Surface : FrameworkElement
             return;
         }
         var p=State.Photo;
-        dc.DrawImage(Compare?Original:Preview,new Rect(Screen(default),Screen(new(p.Width,p.Height))));
+        if (Detail is { } detail)
+        {
+            var rect=detail.Bounds;
+            dc.DrawImage(Compare ? detail.Original : ShowBaseline ? detail.Baseline : detail.Corrected,
+                new Rect(Screen(new(rect.X,rect.Y)),Screen(new(rect.X+rect.Width,rect.Y+rect.Height))));
+        }
+        else dc.DrawImage(Compare?Original:Preview,new Rect(Screen(default),Screen(new(p.Width,p.Height))));
         if (Hidden || Compare) return;
         if (ShowGrid) DrawGrid(dc);
         var outline=new Pen(Brushes.Black,3.5);

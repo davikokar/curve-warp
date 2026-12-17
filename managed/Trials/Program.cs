@@ -4,6 +4,11 @@ using CurveWarp.Deformation;
 using CurveWarp.Numerics;
 
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+if (args is ["antialias",var aaDirectory])
+{
+    AntiAliasTrial.Run(aaDirectory);
+    return;
+}
 if (args is ["prior", var group, var priorMode, var inputFolder, var image])
 {
     ShapeTrial.Run(group,priorMode,inputFolder,image);

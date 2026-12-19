@@ -1,0 +1,21 @@
+<UserControl x:Class="CurveWarp.Desktop.PhotoshopPanel" x:ClassModifier="internal"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Foreground="#ECEEF1">
+ <Grid Margin="28,22">
+  <Grid.RowDefinitions>
+   <RowDefinition Height="Auto"/>
+   <RowDefinition Height="*"/>
+   <RowDefinition Height="Auto"/>
+  </Grid.RowDefinitions>
+  <TextBlock Text="Photoshop CS6   /   Connection test" Foreground="#92D9C2" FontWeight="SemiBold"/>
+  <StackPanel Grid.Row="1" VerticalAlignment="Center">
+   <TextBlock x:Name="Details" FontSize="20" FontWeight="SemiBold"/>
+   <TextBlock Margin="0,12,0,0" TextWrapping="Wrap" Foreground="#C8CBCF"
+      Text="Only image dimensions, active channel count and bit depth were received. Cancel to return to Photoshop without changing the document."/>
+  </StackPanel>
+  <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
+   <Button Content="Apply" Width="92" IsEnabled="False"/>
+   <Button x:Name="CancelButton" Content="Cancel" Width="92" Background="#196A92" Click="Cancel"/>
+  </StackPanel>
+ </Grid>
+</UserControl>

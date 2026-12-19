@@ -81,6 +81,12 @@ Two-point placement is provisional view state. Committing the projection uses th
 
 ## 4. Native interaction protocol
 
+[M6b.1](m6b1.md) implements the cancellation-only connection trial with a native modal owner, a supervised editor process and a private control pipe. The pixel exchange and Apply phases below remain proposed. The separate PoC A binary still exercises its original tile operations.
+
+[M6b.2](m6b2.md) isolates the host's rollback decision in a native-only diagnostic. The live controls passed. Checkpoint rollback was checked visually and through host state. Exact sample comparisons at each interruption are still open.
+
+[M6c.1](m6c1.md) implements read-only RGB8 capture through an unnamed mapping and the CW02 control pipe. The editor owns a private immutable source after validation and releases shared storage before preview generation. Host output, identity return and Apply below remain proposed.
+
 1. Inspect host mode, depth, selection, layer extent, origin, channels and large-coordinate support. Reject unsupported configurations before starting. Initially exercise an unselected opaque raster layer. Test masks and transparency separately.
 2. Create session-unique, user-restricted pipe and memory mappings. Copy requested input tiles into a stable read-only editor view. Retain host pointers only within their documented lifetime.
 3. Launch the editor from its known installation path. Negotiate protocol version and session ID. Transfer a bounded descriptor containing dimensions, stride, pixel format, channel order, sample maximum, alpha semantics, profile reference, origins and mapped lengths.
@@ -124,6 +130,46 @@ For a 45 MP photograph, trial a roughly 64 px preview mesh. After release, refin
 
 ## 6. Memory and image integrity
 
+### Large-image export (M5d)
+
+These rules supersede earlier buffer estimates and full-frame output paths. The desktop adapter reads the immutable file into one length-checked byte array in cancellable 1 MiB chunks. The full decoded raster remains necessary for arbitrary inverse sampling. During full export, cancel pending inspection work and drain its serial queue. Reuse a completed native decode only for the same photo object. Revalidate dimensions, layout, orientation and ICC from the snapshot even on a cache hit. Preserve the cache across export and retry while inspecting. Never feed corrected pixels or display conversions into the renderer.
+
+Preflight caps packed size at Array.MaxLength. Let R be native bytes and B be the reusable [output strip](algorithms.md#strip-rendering--m5d). Budget one R for a new decode, another R for codecs, 3B for transient work and 32 MiB headroom. JPEG reserves another nine bytes per pixel for RGB8 staging and Windows encoding. Compare against the smaller of remaining managed allowance, available physical memory and available commit when GlobalMemoryStatusEx succeeds. These are estimates. Concurrent allocations, codecs, GPU resources, and free disk space can still cause failures.
+
+[StripEncoder](../managed/Desktop/StripEncoder.cs) writes only the supported layouts. PNG emits non-interlaced RGB or RGBA with big-endian samples, horizontal Sub filtering, one zlib stream and CRC-protected chunks. Only embedded ICC is carried over. TIFF emits a classic little-endian directory, uncompressed chunky strips, decoded resolution, optional straight alpha and optional ICC. JPEG converts each native strip to the common full-frame RGB8 buffer for WPF quality 100. A confirmed white composite still happens at native precision.
+
+Before packing, compute ordered SHA-256 digests over 256 KiB blocks of each lossless native strip with up to eight workers. After writing and flushing, WIC decodes into the same strip array. Verify the frame count, dimensions, channel layout, embedded profile bytes and every block digest including the short tail. JPEG checks profile, dimensions and readability. Publication retains the M5a exclusive sibling temporary file and non-replacing move. Check cancellation during snapshot reads, decoding, rendering, encoding and verification, and before publication. A synchronous codec, write or flush can defer cancellation. A process crash may leave a temporary file.
+
+### Desktop display colors (M5c.3)
+
+The WPF adapter owns ICC display. WIC decodes with IgnoreColorProfile. DisplayTransform uses the immutable snapshot and checks embedded profile bytes against the WIC context. The monitor with the largest window overlap supplies the device name. A temporary display DC yields its assigned profile via [GetICMProfileW](https://learn.microsoft.com/en-us/windows/win32/api/wingdi/nf-wingdi-geticmprofilew). Windows associations and calibration remain untouched. Movement and resize trigger a device check. Activation rechecks profile bytes and reuses the transform when unchanged.
+
+A serial revision queue prepares the transform and frozen copies of the preview and original. A photo change, toggle or newer profile request cancels obsolete work. Until publication the editor can show the raw or previous preview with **ICC…**. A weak cache ties each converted preview to its source bitmap and transform. Edit workers prime that cache. Publication invalidates any pending inspection and schedules a new crop with the same immutable transform for all comparison frames. Native samples reach the display conversion after rendering. Only the final display copy is eight-bit. The reduced interactive raster remains eight-bit throughout.
+
+Unsupported source profiles produce a visible unmanaged warning if the file can otherwise be opened. A missing, unreadable or unsupported monitor profile falls back to sRGB with a warning. Monitor profiles above 16 MiB are rejected. The source format checks and full export safety gates still apply. The transform, its roughly 4.7 MiB of lookup tables and the per-window switch stay outside session history, source hashes, export and the engine. A future Photoshop adapter must use the host display contract and avoid a second conversion.
+
+### Transparent PNG and TIFF (M5c.2)
+
+The desktop adapter accepts PNG truecolor with alpha (type 6), and a flattened TIFF with four interleaved unsigned samples and one explicit unassociated alpha (ExtraSamples = 2). These extend the opaque formats below. The native straight layouts are WIC Bgra32 for RGBA8 and Rgba64 for RGBA16. The engine treats the first three channels identically, retains their order and reads alpha last. A decoder layout mismatch fails before editing. The original encoded bytes determine depth and alpha on session replay. Version 1 preview hashes include the fourth channel for transparent inputs.
+
+Preview reduction uses 32 source rows at a time and two accumulation rows. Open and session restoration check cancellation between strips and before publishing. The preview and inspection display use Bgra32. The surface paints a 12-DIP checkerboard behind the photo only. M5d replaces the original six-buffer estimate with a strip budget. It remains a heuristic. Native codec calls may defer cancellation.
+
+PNG and uncompressed TIFF preserve straight samples and verify the native four-channel layout and all samples on readback. The existing ICC checks apply. JPEG requires confirmation and composites the native result over white in encoded RGB, quantizing once to RGB8 before quality-100 encoding. Preview export retains alpha at eight bits. Neither display backing nor overlays enter the result.
+
+### Flattened RGB16 TIFF (M5c.1b)
+
+[TiffDirectory](../managed/Desktop/TiffDirectory.cs) checks the classic TIFF header and primary image directory in the encoded snapshot before decoding. It reads both byte orders, checks entry counts and offsets, validates strip or tile extents and requires one top-left interleaved unsigned RGB image. It rejects additional directories, extra samples and [Photoshop ImageSourceData](https://download-cache.osgeo.org/libtiff/doc/TIFFphotoshop.pdf#page=11) (37724). Ordinary Photoshop image resources (34377) can occur on flattened files. Private metadata is not copied. Unrecognized vendor-specific structures are outside the guarantee.
+
+WIC must expose one Rgb48 frame. When tag 34675 is present, the RGB ICC bytes must match a WIC color context. The PNG and TIFF adapters share the original snapshot, RGB8 interaction raster, version 1 session fingerprint, native-depth rendering and inspection. The encoder writes a new uncompressed TIFF with the decoded DPI and supported ICC. Before publication the adapter reopens it as TIFF, verifies one frame, dimensions, profile and every native sample, and checks cancellation. The same memory estimate and temporary-file protocol apply. File size and decoded raster are constrained by managed array limits. WIC owns compression decoding and can block cancellation until a codec call returns.
+
+### Opaque RGB16 PNG (M5c.1)
+
+The desktop adapter requires a single PNG with 16-bit truecolor IHDR and native WIC Rgb48 pixels. It checks unsupported metadata before admitting this new input. An embedded iCCP must expose one readable RGB context matching the decompressed profile. The immutable encoded snapshot supplies every full decode. Photo.Depth describes the source, while Photo.Original remains the capped RGB8 interaction raster. Version 1 archives still fingerprint the encoded bytes and verify the reconstructed RGB8 preview. Depth comes from the matching original. No machine-specific display state enters the hash.
+
+The inspection worker caches a single native byte or ushort array. The engine renders each requested crop at source depth. Only the desktop adapter converts the three views to RGB8. Export captures the accepted state and can reuse the immutable native decode under the M5d rules.
+
+PNG publication retains the M5a temporary-file protocol. Native RGB48 readback checks each strip using the M5d digests. WPF array offsets count elements and row strides count bytes. JPEG requires an explicit depth-loss confirmation for RGB16 input. M5c.3 handles display profiling. Photoshop transfer remains separate.
+
 ### Adaptive anti-aliasing · M5b.3
 
 The window includes its anti-alias preference in the inspection request key. Changing it refreshes both the selected crop and the bicubic comparison. Each export captures the setting at launch. The engine derives the filter from the same triangle map for crops and full frames, reading the immutable source directly. No additional full-frame buffer, session field or history entry is needed.
@@ -136,15 +182,15 @@ The window owns the selected method, initially Catmull–Rom. Include it in the 
 
 At one physical screen pixel per image pixel or above, [Inspection](../managed/Desktop/Inspection.cs) clips the inverse viewport to the photograph and rounds out to integer pixel boundaries. At actual size the viewport origin snaps to device pixels. A separate serial preview queue waits 90 ms for movement to settle. A new photo, mapping or visible rectangle supersedes earlier work. The dispatcher publishes only the current revision. A pair of frozen original and corrected bitmaps makes comparison immediate. The surface draws overlays separately.
 
-Decode one full RGB8 source on demand from the immutable snapshot and reuse it across pans and edits. Discard it below the threshold, on file operations, session changes and close. The worker renders only the visible destination with the same global triangle order, half-integer centers, boundary handling and selected kernel as export. It samples across crop boundaries from the complete source. A failed refinement retains the interactive preview. Inspection never edits geometry, changes session hashes or supplies pixels to export.
+Decode one full native source on demand from the immutable snapshot and reuse it across pans, edits and export. Discard it below the threshold, on session changes and close. The worker renders only the visible destination with the same global triangle order, half-integer centers, boundary handling and selected kernel as export. It samples across crop boundaries from the complete source. A failed refinement retains the interactive preview. Inspection leaves geometry and session hashes unchanged. Only the original native decode can be shared with export.
 
 ### Standalone full-resolution export · M5a
 
 [FullExport](../managed/Desktop/FullExport.cs) captures a settled session and uses the editor's cancellable background work gate. The desktop adapter decodes the immutable encoded snapshot at original dimensions, validates format and owns file I/O. Editing exposes read-only final validation. Engine owns [tile sampling](algorithms.md#standalone-final-rgb8-sampling--m5a) and has no WPF or host dependency. Version 1 session replay and the preview hash are unchanged.
 
-Reserve an estimated six packed RGB8 buffers against the runtime memory limit less managed allocations before decoding. This heuristic cannot predict native allocations or guarantee available RAM. Source and destination are full arrays (shared for identity). Coverage is tile-local, parallel work is capped at 12 workers and verification compares 64-row strips. No dense inverse field is stored.
+M5a used full source and destination arrays and a six-raster allowance. M5d replaces that estimate and output layout as described above. Coverage remains tile-local, parallel rendering is capped at 12 workers and no dense inverse field is stored.
 
-Create a unique sibling temporary file exclusively. Use a common RGB8 render for PNG and JPEG. Retain the embedded ICC profile and remove other ancillary tags added by the Windows PNG encoder. JPEG quality 100 is an explicit lossy conversion after rendering. Flush to disk, compare the reopened ICC profile bytes and decode every row to verify readability and dimensions (also require exact sample equality for PNG) before the final cancellation check and non-replacing move. The move is the commit point. Cancellation during a native codec call waits for it to return. Handled failures remove the temporary file where possible. A process crash can leave a temporary file. Rename guarantees depend on the filesystem. Photoshop publication is separate.
+All full-size formats use an exclusive, unique temporary file in the destination directory. The final non-replacing move is the commit point. Rename guarantees depend on the filesystem. Photoshop publication is separate.
 
 Two tightly packed 8192 × 5464 RGB16 maps require about 512 MiB combined. Track actual strides, alpha, tiles, mapped pages, solver factors and unmanaged allocations separately. Reserve space for the final render before accepting Apply. Do not allocate a full displacement image when triangle sampling suffices. Bound parallel tile work and release old factorizations before constructing very large replacements where possible.
 
@@ -156,7 +202,7 @@ Use the declared host sample maximum. Confirm the expected 0–32768 range with 
 
 [SessionFile](../managed/Editing/SessionFile.cs) owns version 1 of the offline `.curvewarp` ZIP format (FR-SESSION-001–007, AC-014/025). [Desktop commands](../managed/Desktop/SessionFiles.cs) own file selection, replacement confirmation and background cancellation.
 
-- `manifest.json` records schema version, original basename, original and preview dimensions, error bound and SHA-256 checksums of the original encoded bytes, configuration, rebuilt features and RGB8 preview. Synthetic fixtures without encoded files use original raster bytes. Checksums detect discrepancies but do not authenticate the author. The basename is only a picker hint. The user must locate the original if the open photo does not match.
+- `manifest.json` records schema version, original basename, original and preview dimensions, error bound and SHA-256 checksums of the original encoded bytes, configuration, rebuilt features and RGB8 or RGBA8 preview. Synthetic fixtures without encoded files use original raster bytes. Checksums detect discrepancies but do not authenticate the author. The basename is only a picker hint. The user must locate the original if the open photo does not match.
 - `curves.json` records cubic geometry in original pixels, parameter knots, tangent modes, protection, influence, hidden IDs, selection, unbound work and display flags. A curve captured on a corrected preview depends on the inverse map at that point. The source display trace alone cannot reproduce it. Immutable geometry records rebuild each capture through the ordinary solver. Capture IDs are one-based record positions. Consecutive absolute targets for the same curve collapse into one. Undo checkpoints share the record list so branching saves the current correction.
 - Earlier geometry, including deleted curves, may remain in the file while other curves exist. Removing the last feature clears the records. The file excludes photo pixels, full paths, meshes, factors, Undo/Redo stacks and viewport position. Reopening starts a fresh history. The strict reconstruction checks can reject files across changes to the solver, decoder or serialization. Cross-version migration remains open.
 

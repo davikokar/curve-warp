@@ -34,9 +34,25 @@ Load additional design, testing, conventions and decision records when relevant 
 
 Run `python benchmarks/editor_trial.py` after the Release build for the [standalone editor](docs/editor.md), including WPF command, preview revision, geometry and photographic checks.
 
+Run `python benchmarks/rgb16.py` after the Release build for [RGB16 PNG](docs/editor.md) readback, numerical probes, inspection, session and large-image checks. OpenCV is a local test dependency only.
+
+Run `python benchmarks/tiff16.py` for flattened TIFF input, native-depth cross-format output, invalid layouts and optional replay of the prior CS6 fixture. Requires the same local test environment plus tifffile.
+
+Run `python benchmarks/transparency.py` for straight RGBA8/16 PNG and TIFF, hidden-color tests, area reduction, inspection, JPEG compositing and session replay. Run `python benchmarks/anti_alias.py` for the compressed transparent edge checks.
+
+Run `python benchmarks/color_management.py` for standalone ICC display, monitor fallback, inspection and LittleCMS comparisons. See [editor prerequisites](docs/editor.md#icc-display--v05-m5c3--18-december-2026) for local profile files.
+
+Run `python benchmarks/large_images.py` on Windows with several GiB of free space for 45 MP RGB16 and RGBA16 export, inspection reuse, cancellation and retry checks. The preserved Color build supplies the optional M5c.3 comparison.
+
 Run `python benchmarks/reference_solver.py` from the root with NumPy and SciPy for the synthetic sparse reference experiment. It measures constrained solves only.
 
 Run `native\build.cmd test` from the root on the [verified PoC A setup](docs/poc-a.md). It builds the x64 filter and tests it outside Photoshop.
+
+Run `native\build.cmd M6b2 test` and `python benchmarks/rollback.py` on an interactive Windows desktop for the [M6b.2 diagnostic](docs/m6b2.md). Only an authorized CS6 trial can establish rollback. Use disposable fixtures exclusively.
+
+For [M6c.1](docs/m6c1.md), build with `-p:BaseOutputPath=bin/M6c1/`, run `native\build.cmd M6c1 test` and `python benchmarks/capture.py`. Set `CURVE_WARP_BRIDGE=M6c1` for bridge.py and `CURVE_WARP_OUTPUT=M6c1` for editor_trial.py, color_management.py and full_resolution.py.
+
+For [M6b.1](docs/m6b1.md), build the solution with `-p:BaseOutputPath=bin/M6b1/`, then run `native\build.cmd M6b1 test` and `python benchmarks/bridge.py` on an interactive Windows desktop. Set `CURVE_WARP_OUTPUT=M6b1` for the isolated editor trial. These tests use a simulated host.
 
 Follow [PoC B setup](docs/poc-b.md) for the local restore. Build with `dotnet build managed/CurveWarp.sln -c Release --no-restore -m:1 -p:UseSharedCompilation=false`. Run `python benchmarks/photo_trial.py` for engine tests and image comparisons and `python benchmarks/compare_solver.py` for isolated solver trials. SDK 9 is provisional.
 

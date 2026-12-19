@@ -11,12 +11,32 @@ public sealed class Surface : FrameworkElement
     internal Viewport View;
     internal Session? State;
     internal BitmapSource? Original,Preview;
+    internal volatile DisplayTransform? Colors;
     internal InspectionFrame? Detail;
     internal bool ShowBaseline;
     internal int Selected=-1;
     internal bool Compare,Hidden,Invalid,ShowSources;
     internal bool ShowGrid;
     internal P[]? References;
+
+    private static readonly Brush Checker=CreateChecker();
+
+    private static Brush CreateChecker()
+    {
+        var drawing=new DrawingGroup();
+        using (var context=drawing.Open())
+        {
+            context.DrawRectangle(Brushes.LightGray,null,new Rect(0,0,24,24));
+            context.DrawRectangle(Brushes.DarkGray,null,new Rect(0,0,12,12));
+            context.DrawRectangle(Brushes.DarkGray,null,new Rect(12,12,12,12));
+        }
+        var brush=new DrawingBrush(drawing)
+        {
+            TileMode=TileMode.Tile,ViewportUnits=BrushMappingMode.Absolute,Viewport=new Rect(0,0,24,24)
+        };
+        brush.Freeze();
+        return brush;
+    }
 
     private void DrawGrid(DrawingContext dc)
     {
@@ -77,13 +97,18 @@ public sealed class Surface : FrameworkElement
             return;
         }
         var p=State.Photo;
+        if (p.HasAlpha) dc.DrawRectangle(Checker,null,new Rect(Screen(default),Screen(new(p.Width,p.Height))));
         if (Detail is { } detail)
         {
             var rect=detail.Bounds;
             dc.DrawImage(Compare ? detail.Original : ShowBaseline ? detail.Baseline : detail.Corrected,
                 new Rect(Screen(new(rect.X,rect.Y)),Screen(new(rect.X+rect.Width,rect.Y+rect.Height))));
         }
-        else dc.DrawImage(Compare?Original:Preview,new Rect(Screen(default),Screen(new(p.Width,p.Height))));
+        else
+        {
+            var raw=(Compare?Original:Preview)!;
+            dc.DrawImage(Colors?.Preview(raw) ?? raw,new Rect(Screen(default),Screen(new(p.Width,p.Height))));
+        }
         if (Hidden || Compare) return;
         if (ShowGrid) DrawGrid(dc);
         var outline=new Pen(Brushes.Black,3.5);

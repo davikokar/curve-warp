@@ -1,0 +1,11 @@
+#include <windows.h>
+#include "Dialog.h"
+
+ID_PROBE DIALOGEX 0, 0, 244, 75
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Curve Warp - Photoshop connection"
+FONT 9, "Segoe UI"
+BEGIN
+    LTEXT "Opening the Curve Warp editor...", ID_HINT, 12, 10, 220, 30
+    DEFPUSHBUTTON "Cancel", IDCANCEL, 162, 46, 70, 18
+END

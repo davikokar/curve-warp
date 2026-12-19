@@ -1,0 +1,224 @@
+#define _WIN32_WINNT 0x0601
+#include "PIFilter.h"
+#include "Dialog.h"
+#include <assert.h>
+#include <stdio.h>
+
+typedef void (*Entry)(int16, FilterRecordPtr, intptr_t*, int16*);
+enum Trial { CloseEditor, EscapeKey, EnterKey, NativeCancel, HostAbort, Crash, Missing, Wrong, Disconnect, Timeout };
+static Trial trial;
+static HWND host, owner;
+static HANDLE child;
+static bool acted, diagnostic;
+static DWORD start;
+static Boolean MACPASCAL abortRequested() { return trial == HostAbort && acted; }
+#ifdef RGB_CAPTURE
+#include "CaptureTrial.h"
+#else
+static OSErr MACPASCAL advance() { assert(false); return paramErr; }
+#endif
+
+static BOOL CALLBACK findEditor(HWND w, LPARAM)
+{
+    if (GetWindow(w, GW_OWNER) != owner || !IsWindowVisible(w)) return TRUE;
+    wchar_t title[256];
+    GetWindowTextW(w, title, _countof(title));
+    if (!wcsstr(title, L"Curve Warp")) return TRUE;
+#ifdef RGB_CAPTURE
+    wchar_t expected[80];
+    swprintf_s(expected, L"%d \xD7 %d px \xB7 RGB8 inspection", width, height);
+    assert(wcsstr(title, expected));
+#else
+    assert(wcsstr(title, trial == CloseEditor ? L"641 \xD7 479 px \xB7 3 active channels \xB7 8 bits/channel" :
+        L"40001 \xD7 257 px \xB7 4 active channels \xB7 16 bits/channel"));
+#endif
+    DWORD pid;
+    GetWindowThreadProcessId(w, &pid);
+    assert(pid != GetCurrentProcessId());
+    child = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION |
+        (trial == Crash ? PROCESS_TERMINATE : 0), FALSE, pid);
+    assert(child);
+#ifdef RGB_CAPTURE
+    PROCESS_MEMORY_COUNTERS memory = {};
+    assert(GetProcessMemoryInfo(child, &memory, sizeof(memory)));
+    printf("RGB8 %d x %d, editor visible in %lu ms, editor peak %.1f MiB\n", width, height,
+           GetTickCount()-start, memory.PeakWorkingSetSize/1048576.0);
+#endif
+    acted = true;
+    switch (trial)
+    {
+    case CloseEditor: PostMessageW(w, WM_CLOSE, 0, 0); break;
+    case EscapeKey: PostMessageW(w, WM_KEYDOWN, VK_ESCAPE, 1); break;
+    case EnterKey:
+        PostMessageW(w, WM_KEYDOWN, VK_RETURN, 1);
+        PostMessageW(w, WM_KEYUP, VK_RETURN, 1);
+        break;
+    case NativeCancel: PostMessageW(owner, WM_COMMAND, IDCANCEL, 0); break;
+    case Crash: assert(TerminateProcess(child, 77)); break;
+    default: assert(trial == HostAbort);
+    }
+    return FALSE;
+}
+
+static BOOL CALLBACK inspect(HWND w, LPARAM)
+{
+    if (GetWindow(w, GW_OWNER) != host || !GetDlgItem(w, ID_HINT)) return TRUE;
+    owner = w;
+    assert(!IsWindowEnabled(host));
+    wchar_t text[256];
+    GetDlgItemTextW(w, ID_HINT, text, _countof(text));
+    if (!wcsncmp(text, L"Opening", 7)) return FALSE;
+    if (!wcsncmp(text, L"Editor connected", 16))
+    {
+        if (!acted && trial < Missing) EnumWindows(findEditor, 0);
+        return FALSE;
+    }
+    wprintf(L"Diagnostic: %s\n", text);
+    assert((trial == Crash && wcsstr(text, L"connection lost")) ||
+           (trial == Missing && wcsstr(text, L"Cannot launch")) ||
+           (trial == Wrong && wcsstr(text, L"Incompatible")) ||
+           (trial == Disconnect && wcsstr(text, L"connection lost")) ||
+           (trial == Timeout && wcsstr(text, L"timed out")));
+    diagnostic = true;
+    PostMessageW(w, WM_CLOSE, 0, 0);
+    return FALSE;
+}
+
+static void CALLBACK tick(HWND, UINT, UINT_PTR, DWORD)
+{
+    if (GetTickCount() - start > 22000) { puts("FAIL: dialog timeout"); ExitProcess(2); }
+    EnumThreadWindows(GetCurrentThreadId(), inspect, 0);
+}
+
+static void run(Entry entry, Trial which)
+{
+    trial = which;
+    acted = diagnostic = false;
+    child = NULL;
+    FilterRecord r = {};
+    BigDocumentStruct big = {};
+    PlatformData platform = {};
+    platform.hwnd = reinterpret_cast<intptr_t>(host);
+    r.platformData = &platform;
+#ifdef RGB_CAPTURE
+    prepare(r, big);
+#else
+    r.imageSize.h = 641;
+    r.imageSize.v = 479;
+    big.imageSize32.h = 40001;
+    big.imageSize32.v = 257;
+    if (trial != CloseEditor) r.bigDocumentData = &big;
+    r.depth = trial == CloseEditor ? 8 : 16;
+    r.planes = trial == CloseEditor ? 3 : 4;
+    r.advanceState = advance;
+#endif
+    r.abortProc = abortRequested;
+#ifndef RGB_CAPTURE
+    FilterRecord original;
+    BigDocumentStruct bounds;
+    memcpy(&original, &r, sizeof(r));
+    memcpy(&bounds, &big, sizeof(big));
+#endif
+    intptr_t data = 42;
+    int16 result = noErr;
+    start = GetTickCount();
+    UINT_PTR timer = SetTimer(NULL, 0, 50, tick);
+    assert(timer);
+    entry(filterSelectorStart, &r, &data, &result);
+    KillTimer(NULL, timer);
+    assert(IsWindowEnabled(host) && result == userCanceledErr && data == 42);
+#ifdef RGB_CAPTURE
+    assert(calls == expectedRequests() && progressRows == height && !locks);
+    assert(!big.inRect32.right && !big.outRect32.right && !r.cannotUndo);
+#else
+    assert(!memcmp(&r, &original, sizeof(r)) && !memcmp(&bounds, &big, sizeof(big)));
+#endif
+    assert(diagnostic == (trial >= Crash));
+    if (trial < Missing)
+    {
+        assert(acted && WaitForSingleObject(child, 3000) == WAIT_OBJECT_0);
+        DWORD code;
+        assert(GetExitCodeProcess(child, &code) && code == (trial == Crash ? 77u : 0u));
+        CloseHandle(child);
+    }
+    printf("PASS trial %d in %lu ms\n", int(trial), GetTickCount() - start);
+}
+
+// The fault harness runs a copy of this executable in a private test directory.
+static int fake(const wchar_t* id)
+{
+    wchar_t name[96], fault[32];
+    GetEnvironmentVariableW(L"CURVE_WARP_TEST_FAULT", fault, _countof(fault));
+    if (!wcscmp(fault, L"timeout")) { Sleep(30000); return 1; }
+    swprintf_s(name, L"\\\\.\\pipe\\CurveWarp-%s", id);
+    HANDLE pipe = CreateFileW(name, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+    assert(pipe != INVALID_HANDLE_VALUE);
+    char packet[32];
+    DWORD count;
+    assert(ReadFile(pipe, packet, sizeof(packet), &count, NULL) && count == sizeof(packet));
+#ifdef RGB_CAPTURE
+    CaptureInfo info;
+    assert(ReadFile(pipe, &info, sizeof(info), &count, NULL) && count == sizeof(info));
+    assert(!MapViewOfFile(info.view, FILE_MAP_WRITE, 0, 0, 0));
+    CloseHandle(info.view);
+#endif
+    char reply[] = "CW00R";
+    if (wcscmp(fault, L"wrong")) memcpy(reply, packet, 4);
+    assert(WriteFile(pipe, reply, 5, &count, NULL));
+    CloseHandle(pipe);
+    // A broken pipe must be detected even when the process remains alive.
+    if (!wcscmp(fault, L"disconnect")) Sleep(30000);
+    return 0;
+}
+
+int wmain(int argc, wchar_t** argv)
+{
+    if (argc == 4 && !wcscmp(argv[1], L"--photoshop")) return fake(argv[2]);
+    setvbuf(stdout, NULL, _IONBF, 0);
+    HMODULE module = LoadLibraryW(L".\\CurveWarp.8bf");
+    assert(module && FindResourceW(module, MAKEINTRESOURCEW(16000), L"PiPL"));
+    Entry entry = reinterpret_cast<Entry>(GetProcAddress(module, "PluginMain"));
+    assert(entry);
+    host = CreateWindowW(L"STATIC", L"Simulated host", WS_OVERLAPPEDWINDOW, 20, 20, 800, 600,
+                         NULL, NULL, GetModuleHandle(NULL), NULL);
+    assert(host);
+    FilterRecord empty = {};
+    int16 result = noErr;
+    entry(filterSelectorStart, &empty, NULL, &result);
+    assert(result == paramErr);
+#ifdef RGB_CAPTURE
+    if (argc == 5 && !wcscmp(argv[1], L"--photo"))
+    {
+        readPhoto(argv);
+        captureTests(entry);
+        run(entry, EscapeKey);
+        free(photo);
+        return 0;
+    }
+    if (argc == 1) captureTests(entry);
+#endif
+    if (argc == 2)
+    {
+        SetEnvironmentVariableW(L"CURVE_WARP_TEST_FAULT", argv[1]);
+        if (!wcscmp(argv[1], L"missing")) run(entry, Missing);
+        else if (!wcscmp(argv[1], L"wrong")) run(entry, Wrong);
+        else if (!wcscmp(argv[1], L"disconnect")) run(entry, Disconnect);
+        else if (!wcscmp(argv[1], L"timeout")) run(entry, Timeout);
+        else return 1;
+    }
+    else
+    {
+        run(entry, CloseEditor);
+        run(entry, EscapeKey);
+#ifndef RGB_CAPTURE
+        run(entry, EnterKey);
+#endif
+        run(entry, NativeCancel);
+        run(entry, HostAbort);
+        run(entry, Crash);
+        run(entry, CloseEditor);
+    }
+    DestroyWindow(host);
+    FreeLibrary(module);
+    return 0;
+}

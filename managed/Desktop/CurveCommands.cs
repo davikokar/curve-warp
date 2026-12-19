@@ -50,7 +50,7 @@ public partial class Editor
         {
             var next=change(before.State,id,token);
             var image=next.Map==before.State.Map ? before.Image :
-                next.Map.Identity ? original : PhotoFile.Bitmap(next.Photo,next.Pixels);
+                next.Map.Identity ? original : PreviewBitmap(next,token);
             return new(next,image);
         },frame=>
         {

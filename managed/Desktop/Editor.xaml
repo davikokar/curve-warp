@@ -32,11 +32,13 @@
    <Button x:Name="OpenPhoto" Content="Open photo…" Click="Open" ToolTip="Ctrl+O"/>
    <Button x:Name="OpenSession" Content="Open session…" Click="LoadSession" ToolTip="Open a .curvewarp session (Ctrl+Shift+O)"/>
    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+    <Button x:Name="ReturnToHost" Visibility="Collapsed" Content="Cancel" Click="CloseInspection" Background="#196A92" ToolTip="Return to Photoshop without changes (Esc)"/>
     <Button x:Name="FitButton" Content="Fit" Click="Fit" ToolTip="Fit to window (Ctrl+F)"/>
     <Button x:Name="ActualButton" Content="100%" Click="Actual" ToolTip="Inspect original pixels at full resolution (Ctrl+1)"/>
     <Button x:Name="Overlays" Content="Overlays on" Width="110" Click="Toggle" ToolTip="Show or hide curves and controls without changing the correction (Ctrl+H)"/>
     <Button x:Name="OriginalButton" Content="Hold to see original" Width="155" ToolTip="Hold here or hold Ctrl+B to see the uncorrected photo without curves. Release to return to the preview." PreviewMouseLeftButtonDown="Compare" PreviewMouseLeftButtonUp="Compare" LostMouseCapture="EndCompare"/>
    </StackPanel>
+   <Button x:Name="ColorButton" DockPanel.Dock="Right" Content="ICC on" Width="70" Padding="4,5" IsEnabled="False" ToolTipService.ShowOnDisabled="True" ToolTip="Apply ICC profiles to the display only."/>
    <TextBlock x:Name="ComparisonHint" Visibility="Collapsed" Margin="14,0" VerticalAlignment="Center" Foreground="Gold" TextTrimming="CharacterEllipsis"/>
    <TextBlock x:Name="Metadata" Margin="14,0" VerticalAlignment="Center" Foreground="#B8BEC6" TextTrimming="CharacterEllipsis"/>
   </DockPanel>
@@ -44,9 +46,9 @@
    <TextBlock x:Name="Zoom" DockPanel.Dock="Right" Margin="12,0"/>
    <TextBlock x:Name="DetailStatus" DockPanel.Dock="Right" Width="102" TextAlignment="Right" Foreground="#92D9C2" Margin="4,0"/>
    <TextBlock x:Name="Accuracy" DockPanel.Dock="Right" Foreground="Gold" Margin="8,0"/>
-   <TextBlock x:Name="Status" TextWrapping="Wrap" Text="Open a local RGB8 photo to start. This preview editor never writes to the file."/>
+   <TextBlock x:Name="Status" TextWrapping="Wrap" Text="Open a photo or a transparent PNG or TIFF to start. This preview editor never writes to the file."/>
   </DockPanel>
-  <DockPanel DockPanel.Dock="Left" Margin="6" LastChildFill="False">
+  <DockPanel x:Name="EditingTools" DockPanel.Dock="Left" Margin="6" LastChildFill="False">
    <StackPanel DockPanel.Dock="Bottom">
     <Button x:Name="ResetAll" Content="Reset all" Click="ResetSession" ToolTip="Clear all curves and corrections (undoable)"/>
     <Button x:Name="SaveSession" Content="Save session…" Click="StoreSession" ToolTip="Save an editable .curvewarp file (Ctrl+S)"/>
@@ -64,7 +66,7 @@
     <Button x:Name="GridButton" Content="Grid" Click="ToggleGrid" ToolTip="Show or hide the deformation grid"/>
    </StackPanel>
   </DockPanel>
-  <DockPanel DockPanel.Dock="Right" Width="212" Margin="10,4">
+  <DockPanel x:Name="CurveTools" DockPanel.Dock="Right" Width="212" Margin="10,4">
    <StackPanel DockPanel.Dock="Bottom">
     <TextBlock Text="Properties" Margin="4,10,4,4" FontWeight="SemiBold"/>
     <TextBlock Text="Influence radius · original px" Margin="4,0,4,4" Foreground="#B8BEC6"/>
@@ -100,7 +102,7 @@
    </StackPanel>
    <ListBox x:Name="List" Background="#1E2022" Foreground="White" BorderThickness="0" SelectionChanged="SelectFeature" Margin="3"/>
   </DockPanel>
-  <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,3">
+  <StackPanel x:Name="SamplingTools" DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,3">
    <CheckBox x:Name="AntiAlias" Content="Anti-alias" Foreground="White" IsChecked="True"
      Margin="0,0,10,0" VerticalAlignment="Center" VerticalContentAlignment="Center"
      ToolTip="Reduce moiré in compressed areas at 100% and above and in full-resolution exports."/>

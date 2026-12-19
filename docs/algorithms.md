@@ -99,6 +99,20 @@ Automatic radius, correspondence or active validity constraints may change the m
 
 ## 5. Geometry validity and rendering
 
+### Strip rendering · M5d
+
+Full export calls RenderRegion for successive half-open rectangles [0,w) × [top,top+rows). A strip normally contains at most 256 rows or 16 MiB of packed samples, whichever is smaller. A single exceptionally wide row sets the minimum. The caller supplies a reusable buffer disjoint from the source. Only the prefix corresponding to the requested rectangle is valid. On identity this variant copies the requested rows so that subsequent byte-order changes cannot alter the source.
+
+The existing 128 × 128 tile traversal, global pixel centers and mesh order still decide coverage. Bins are local to each call. Filters can read across all strip boundaries. Clipping, alpha weighting, adaptive filtering and stationary pixels follow the full-frame rules. Each output pixel is rendered once. Packing for PNG, TIFF or JPEG happens afterwards. The final strip can be shorter and need not align with tile boundaries. See the [memory and publication protocol](architecture.md#large-image-export-m5d).
+
+### ICC display conversion · M5c.3
+
+The desktop path supports v2 and v4 RGB matrix profiles with D50 XYZ colorants and monotone sampled, gamma or parametric tone curves (functions 0–4 in the [ICC specification](https://www.color.org/specification/ICC.1-2022-05.pdf)). Decode each straight source channel with its own curve. For row vectors multiply by the source colorant matrix and inverse destination matrix. The colorants already refer to the profile connection space. Use relative colorimetric intent without black point compensation. Clip linear destination components to [0,1] and index a 65,536-entry inverse table per channel built from half-code boundaries. Alpha bypasses the matrix and maps independently to display precision. Composite on the checkerboard only after conversion.
+
+An exploratory Windows TranslateBitmapBits trial on random Adobe RGB to sRGB codes differed by up to 26 RGB8 levels from LittleCMS near gamut limits. A direct matrix implementation avoids that approximation and adds no deployed library. Profiles requiring multidimensional lookup tables remain unsupported. The display path does not implement proofing, perceptual gamut mapping or calibration loading.
+
+Keep the existing encoded interpolation for preview, inspection and export (NFR-QUAL-009, 020). A half-pixel black/white sRGB blend rounds to 128 in encoded space and 188 in linear light. On the astronaut photograph, horizontal half-pixel linear interpolation raised channel codes by 0.378 on average, 8.08 at the 99th percentile and 47.71 at maximum. This isolates a sampling decision from display accuracy. An optional linear-light renderer would need consistent filtering, alpha weighting and session settings.
+
 ### Interpolation comparison · M5b.2
 
 Each method evaluates the same inverse location in encoded RGB. Before clamping to the source sample range, copy stationary faces and centers with less than 1e-9 px displacement on both axes. This matters for Mitchell, which can smooth even at integer positions. Keep the full-image boundary rule when inspecting a crop. Round and clip once.
@@ -119,6 +133,18 @@ For each triangle compute the derivative J of the inverse affine map in source p
 Use unit filter width through s = 1.25. For each direction set t = clamp(4(s − 1.25), 0, 1) and multiply the kernel width by 1 + (min(s, 8) − 1)t²(3 − 2t). The transition reaches full width at 1.5. If both widths are one, use the existing sampler. Otherwise transform each source offset by the inverse of this symmetric stretch and multiply the two selected kernel weights. Replicate edge samples, normalize by the sum of all weights and round and clip once. Preserve the stationary face and unchanged center rules.
 
 The 8× cap bounds sampling work. Residual aliasing can remain beyond the cap or at preserved centers. Filter widths can vary across triangle edges. See `benchmarks/anti_alias.py` for synthetic and photographic comparisons.
+
+### Transparent sampling (M5c.2)
+
+[AlphaSum](../managed/Engine/AlphaSum.cs) applies to straight color with a fourth unsigned opacity channel. For weights w, native alpha a and one encoded color channel c, accumulate W = sum(w), A = sum(w a), C = sum(w a c) in double precision. W is one for normalized kernels and the actual tap sum for the adaptive footprint. Round A/W to nearest even and saturate to the channel range. If the result is zero, write transparent black. Otherwise round and saturate C/A for each color. Using A before clipping preserves constant foreground color even when a signed kernel overshoots. A zero-alpha tap contributes no color. Signed kernels can still ring around actual changes in opacity or visible color.
+
+The original copy path takes precedence, preserving all four samples including hidden color for identity, stationary faces and unchanged centers. Preview bilinear, final bilinear, Catmull–Rom, Mitchell, Lanczos 3 and directional filtering use common inverse coordinates for opacity and color. No linear-light conversion is applied.
+
+[AlphaPreview](../managed/Desktop/AlphaPreview.cs) integrates each source pixel over its overlap with reduced preview bins. For a w by h source and W by H preview, measure horizontal coordinates in units of 1/W source pixel and vertical in 1/H. Each source pixel spans W by H units and each output bin covers w by h units. Accumulate alpha and color times alpha across this area before reducing to eight bits. The checkerboard is drawn separately.
+
+### Standalone RGB16 sampling (M5c.1)
+
+The same tile traversal, face ownership, inverse coordinates, kernel weights, adaptive footprint and unchanged-center bypass apply to RGB8 and RGB16 PNG. Read packed unsigned 16-bit samples in encoded RGB, accumulate in double precision, round ties to even and saturate to [0,65535] once. No color transform or 8-bit raster enters this calculation. After native rendering, the desktop adapter uses integer division `(value + 128) / 257` for inspection display and JPEG. The reduced interactive raster remains independent. Photoshop's provisional [0,32768] convention is outside this file renderer.
 
 ### Standalone final RGB8 sampling · M5a
 

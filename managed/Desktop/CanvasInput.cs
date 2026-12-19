@@ -86,7 +86,7 @@ public partial class Editor
     }
 
     internal bool PanGesture(MouseButton button) =>
-        button==MouseButton.Right || button==MouseButton.Left && spaceHeld;
+        button==MouseButton.Right || button==MouseButton.Left && (spaceHeld || capture!=null);
 
     private void UpdateCursor()
     {

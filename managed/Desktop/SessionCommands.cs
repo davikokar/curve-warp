@@ -33,10 +33,10 @@ public partial class Editor
             Canvas.References==null && !Canvas.Invalid;
         ResetAll.IsEnabled=settled && State!.Features.Length>0;
         FullExport.IsEnabled=ApplyPreview.IsEnabled=settled;
-        FullExport.ToolTip=State==null ? "Export a new full-resolution RGB8 PNG or JPEG"
-            : $"New {State.Photo.Width} × {State.Photo.Height} RGB8 PNG or JPEG · {MethodPicker.SelectedItem}";
+        FullExport.ToolTip=State==null ? "Export a new full-resolution PNG or JPEG"
+            : $"New {State.Photo.Width} × {State.Photo.Height} {State.Photo.Format} PNG{(State.Photo.Depth==16 || State.Photo.HasAlpha ? ", TIFF" : "")} or RGB8 JPEG · {MethodPicker.SelectedItem}";
         ApplyPreview.ToolTip=State==null ? "Save a separate RGB8 preview PNG"
-            : $"New {State.Photo.RasterWidth} × {State.Photo.RasterHeight} RGB8 PNG, without overlays or profile";
+            : $"New {State.Photo.RasterWidth} × {State.Photo.RasterHeight} {(State.Photo.HasAlpha ? "RGBA8" : "RGB8")} PNG, without overlays or profile";
     }
 
     private void ToggleGrid(object sender,RoutedEventArgs e)
@@ -141,6 +141,7 @@ public partial class Editor
         Canvas.First=null;
         Canvas.State=null;
         Canvas.Preview=Canvas.Original=null;
+        ResetColors();
         Canvas.ShowSources=Canvas.ShowGrid=Canvas.Hidden=Canvas.Invalid=drawing=false;
         Metadata.Text="";
         photoName="";
@@ -153,7 +154,7 @@ public partial class Editor
         var photo=State!.Photo;
         var dialog=new SaveFileDialog
         {
-            Title=$"Save preview only · {photo.RasterWidth} × {photo.RasterHeight} RGB8 · no embedded profile",
+            Title=$"Save preview only · {photo.RasterWidth} × {photo.RasterHeight} {(photo.HasAlpha ? "RGBA8" : "RGB8")} · no embedded profile",
             Filter="Preview PNG|*.png",FileName="Curve Warp preview.png",OverwritePrompt=false
         };
         if (ChooseNewImage(dialog,false) is not string path) return;

@@ -6,18 +6,22 @@ using CurveWarp.Imaging;
 namespace CurveWarp.Editing;
 
 public sealed class Photo(int width,int height,int rasterWidth,int rasterHeight,ReadOnlySpan<byte> pixels,
-    ImmutableArray<byte> encodedOriginal=default)
+    ImmutableArray<byte> encodedOriginal=default,bool rgb16=false,bool alpha=false)
 {
+    public bool HasAlpha { get; }=alpha;
+    public int Channels => HasAlpha ? 4 : 3;
+    public string Format => (HasAlpha ? "RGBA" : "RGB")+Depth;
+    public int Depth { get; }=rgb16 ? 16 : 8;
     public ImmutableArray<byte> EncodedOriginal { get; }=encodedOriginal;
-    private readonly byte[] original = pixels.Length==checked(rasterWidth*rasterHeight*3)
-        ? pixels.ToArray() : throw new ArgumentException("Expected packed RGB8.");
+    private readonly byte[] original = pixels.Length==checked(rasterWidth*rasterHeight*(alpha ? 4 : 3))
+        ? pixels.ToArray() : throw new ArgumentException("Unexpected preview channel count.");
     public int Width { get; }=width;
     public int Height { get; }=height;
     public int RasterWidth { get; }=rasterWidth;
     public int RasterHeight { get; }=rasterHeight;
     public ReadOnlySpan<byte> Original => original;
     internal byte[] Render(Mapping map,CancellationToken token) =>
-        Renderer.RenderPreview(map,original,RasterWidth,RasterHeight,token:token);
+        Renderer.RenderPreview(map,original,RasterWidth,RasterHeight,token:token,alpha:HasAlpha);
 }
 
 public sealed record Feature(Trace Path,bool Protected,Trace SourcePath,bool Visible=true,double? Radius=null)

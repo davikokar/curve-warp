@@ -158,9 +158,9 @@ static class Scenarios
         Reject<OperationCanceledException>(() => Renderer.Render(map, original, token: new(true)));
         byte[] sample = new byte[3];
         byte[] colors = [0,0,0, 100,0,0, 0,200,0, 0,0,240];
-        Renderer.Sample(colors,2,2,new(1,1),Sampling.Bilinear,sample);
+        Renderer.Sample<byte>(colors,2,2,new(1,1),Sampling.Bilinear,sample);
         Require(sample.SequenceEqual(new byte[] {25,50,60}), "Bilinear");
-        Renderer.Sample(colors,2,2,new(2,0),Sampling.Nearest,sample);
+        Renderer.Sample<byte>(colors,2,2,new(2,0),Sampling.Nearest,sample);
         Require(sample.SequenceEqual(new byte[] {100,0,0}), "Clamp");
         var single = Renderer.Render(horizon, original);
         timer.Restart();

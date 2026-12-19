@@ -610,6 +610,36 @@ static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        if (args is ["--capture",var w,var h,var raw])
+        {
+            CaptureTrial.Run(int.Parse(w),int.Parse(h),raw);
+            return;
+        }
+        if (args is ["--replay",var archive,var sourcePath,var referencePath])
+        {
+            var original=PhotoFile.Load(sourcePath);
+            var restored=SessionFile.Open(archive).Restore(original).State;
+            restored.ValidateFinal();
+            var actual=FinalRenderer.Render(restored.Map,PhotoExport.Decode(original,default));
+            Check(actual.SequenceEqual(PhotoExport.Decode(PhotoFile.Load(referencePath),default)),"RGB8 session output changed");
+            Console.WriteLine("Existing RGB8 session matched the reference export.");
+            return;
+        }
+        if (args is ["--rgb16-window",var input,var outputPath])
+        {
+            Queue();
+            WindowTrial(PhotoFile.Load(input),outputPath,Path.GetFileName(input));
+            return;
+        }
+        if (args is ["--reject16",var invalid])
+        {
+            try { PhotoFile.Load(invalid); }
+            catch (Exception e) when (e is IOException or NotSupportedException or FileFormatException)
+            { Console.WriteLine(e.Message); return; }
+            throw new Exception("Accepted invalid RGB16 input.");
+        }
+        if (args is ["--color",var colorFolder]) { Queue(); ColorTrial.Run(colorFolder); return; }
+        if (args is ["--large",var largePath]) { LargeTrial.Run(largePath); return; }
         if (args is ["--bends"]) { BendTrial(); return; }
         if (args is ["--full",var path]) { ExportTrial.Run(path); return; }
         try { PhotoExport.CheckMemory(8192,5464,1024); throw new Exception("Memory gate bypassed."); }
@@ -636,14 +666,15 @@ static class Program
         Console.WriteLine($"Editor checks passed, peak {Process.GetCurrentProcess().PeakWorkingSet64/1048576.0:F1} MiB");
     }
 
-    static void WindowTrial(Photo photo,string output)
+    static void WindowTrial(Photo photo,string output,string name="large.jpg")
     {
+        string label=photo.HasAlpha || photo.Depth==16 ? photo.Format : "JPEG";
         var window=new Editor();
         var panel=(System.Windows.FrameworkElement)window.Content;
         panel.Measure(new(1100,720));
         panel.Arrange(new(0,0,1100,720));
         var original=PhotoFile.Bitmap(photo,photo.Original);
-        window.SetPhoto(new(photo),original,"large.jpg");
+        window.SetPhoto(new(photo),original,name);
         Check(window.ViewShortcut(Key.D1,Mod.Control),"Ctrl+1");
         Point blank=new(200,200);
         var startView=window.Canvas.View;
@@ -659,7 +690,7 @@ static class Program
             window.Canvas.First==click && window.Canvas.Draft==null && window.Canvas.Cursor==Cursors.Cross,
             "right drag leaves unfinished trace intact");
         window.ClearSession();
-        window.SetPhoto(new(photo),original,"large.jpg");
+        window.SetPhoto(new(photo),original,name);
         void Drain(bool rejected=false)
         {
             var dispatcher=window.Dispatcher;
@@ -731,7 +762,7 @@ static class Program
         window.AddAnchor(new(100,200));
         Press(window.Discard);
         Check(window.Redo.IsEnabled,"cancel drawing preserves redo");
-        window.SetPhoto(new(photo),original,"large.jpg");
+        window.SetPhoto(new(photo),original,name);
         Check(!window.Undo.IsEnabled && !window.Redo.IsEnabled,"new photo clears history");
         BindBow();
         Check(window.Canvas.Preview==original,"display identity");
@@ -742,17 +773,17 @@ static class Program
         Check(pending.Result?.Preparations==1 && pending.Result.Features[0].Path==cold.Features[0].Path &&
             cold.Preparations==0 && pending.Result.Map==cold.Map && window.Canvas.Preview==original,
             "stale draft replaced without changing binding");
-        Console.WriteLine($"JPEG background preparation after bind {timer.Elapsed.TotalMilliseconds:F1} ms");
+        Console.WriteLine($"{label} background preparation after bind {timer.Elapsed.TotalMilliseconds:F1} ms");
         timer.Restart();
         Press((Button)window.Directions.Children[0]);
         Check(window.Canvas.Preview!=original,"display edit");
-        Console.WriteLine($"JPEG first WPF command {timer.Elapsed.TotalMilliseconds:F1} ms");
+        Console.WriteLine($"{label} first WPF command {timer.Elapsed.TotalMilliseconds:F1} ms");
         var accepted=window.Canvas.State!;
         var target=accepted.Features[0].Path;
         timer.Restart();
         var reference=cold.Edit(0,target);
         PhotoFile.Bitmap(photo,reference.Pixels);
-        Console.WriteLine($"JPEG cold edit + bitmap {timer.Elapsed.TotalMilliseconds:F1} ms");
+        Console.WriteLine($"{label} cold edit + bitmap {timer.Elapsed.TotalMilliseconds:F1} ms");
         Check(accepted.Preparations==1 && accepted.Pixels.SequenceEqual(reference.Pixels) &&
             window.PendingPreparation==null,"prepared edit matches cold render");
         var latest=target.Transform(p=>p+new Point(0,2));
@@ -788,7 +819,7 @@ static class Program
         encoder.Save(file);
 
         // Exercise pointer edits after timing the first Best fit command.
-        window.SetPhoto(new(photo),original,"large.jpg");
+        window.SetPhoto(new(photo),original,name);
         BindBow();
         var bound=window.Canvas.State!;
         var curve=bound.Features[0].Path.Parts[0];
@@ -837,7 +868,7 @@ static class Program
 
         // Off-grid joins on a long photograph. An independent tangent edit
         // previously failed the continuous check even at a few original pixels.
-        window.SetPhoto(new(photo),original,"large.jpg");
+        window.SetPhoto(new(photo),original,name);
         double scale=photo.Width/6000.0;
         for (int i=0;i<=3;i++)
             window.AddAnchor(new Point(650+1500*i,1710+i*114)*scale);
@@ -889,10 +920,46 @@ static class Program
         var bendPreview=Path.ChangeExtension(output,"bend-preview.png");
         window.SavePreview(bendPreview);
         Check(PhotoFile.Load(bendPreview).Original.SequenceEqual(approximate.Pixels),"exact bent preview");
-        var bendFull=Path.ChangeExtension(output,"bend-full.png");
+        var bendFull=Path.ChangeExtension(output,PhotoExport.Format(name)=="TIFF" ? "bend-full.tiff" : "bend-full.png");
         AwaitFile(window.SaveFull(bendFull));
         Check(window.Canvas.State==approximate && window.Accuracy.Text.Contains("Approximate") &&
             File.Exists(bendFull),window.Status.Text);
+        if (photo.Depth==16 || photo.HasAlpha)
+        {
+            Check(window.Metadata.Text.Contains(photo.Format),"source channels");
+            void VerifyDetail<T>() where T : unmanaged, IEquatable<T>
+            {
+                var samples=PhotoExport.Decode<T>(photo,default,out _);
+                var saved=PhotoExport.Decode<T>(PhotoFile.Load(bendFull),default,out _);
+                Check(FinalRenderer.Render(approximate.Map,samples,alpha:photo.HasAlpha).SequenceEqual(saved),"approximate export");
+                window.MethodPicker.SelectedIndex=(int)Interpolation.Lanczos3;
+                Press(window.ActualButton);
+                AwaitFile(window.InspectionPending);
+                var detail=window.Canvas.Detail ?? throw new Exception("Missing detail "+window.DetailStatus.ToolTip);
+                void CheckDisplay(BitmapSource bitmap,T[] expected)
+                {
+                    var r=detail.Bounds;
+                    int n=photo.Channels;
+                    var pixels=new byte[r.Width*r.Height*n];
+                    bitmap.CopyPixels(pixels,r.Width*n,0);
+                    for (int row=0;row<r.Height;row++)
+                    for (int i=0;i<r.Width*n;i++)
+                    {
+                        int index=((row+r.Y)*photo.Width+r.X)*n+i;
+                        if (photo.HasAlpha && photo.Depth==16 && i%4 is 0 or 2) index^=2;
+                        int channel=expected is ushort[] words ? (words[index]+128)/257 : ((byte[])(Array)expected)[index];
+                        if (pixels[row*r.Width*n+i]!=channel) throw new Exception("Incorrect display sample.");
+                    }
+                }
+                CheckDisplay(detail.Original,samples);
+                CheckDisplay(detail.Baseline!,saved);
+                CheckDisplay(detail.Corrected,FinalRenderer.Render(approximate.Map,samples,method:Interpolation.Lanczos3,alpha:photo.HasAlpha));
+            }
+            if (photo.Depth==16) VerifyDetail<ushort>(); else VerifyDetail<byte>();
+            window.Close();
+            Console.WriteLine($"{photo.Format} approximate export and inspection passed.");
+            return;
+        }
         var bentPixels=PhotoExport.Decode(PhotoFile.Load(bendFull),default);
         var originalPixels=PhotoExport.Decode(photo,default);
         void Inspect(bool compare)
@@ -944,7 +1011,9 @@ static class Program
         var plain=FinalRenderer.Render(approximate.Map,originalPixels,antiAlias:false);
         CheckScreen(plain);
         var plainPath=Path.ChangeExtension(output,"plain.png");
+        var inspected=window.InspectionPixels;
         AwaitFile(window.SaveFull(plainPath));
+        Check(inspected!=null && ReferenceEquals(inspected,window.InspectionPixels),"Reuse decode after export");
         Check(PhotoExport.Decode(PhotoFile.Load(plainPath),default).SequenceEqual(plain),"unfiltered export");
         int changedChannels=plain.Where((value,i)=>value!=bentPixels[i]).Count();
         Check(changedChannels>0 && changedChannels<plain.Length,"selective filtering on bent photograph");
@@ -1046,6 +1115,9 @@ static class Program
         Check(window.ViewShortcut(Key.F,Mod.Control) && window.Canvas.View==fitted,"Ctrl+F fits");
         AwaitFile(window.InspectionPending);
         Check(window.Canvas.Detail==null && window.Canvas.State==approximate,"fit cancels refinement");
+        Check(Editor.OutputPath("sample",3)=="sample.tif" && PhotoExport.Format("a.TiFf")=="TIFF" &&
+            PhotoExport.DestinationError("preview.tif",false,16)!=null &&
+            PhotoExport.DestinationError("rgb8.tiff",true,8)!=null,"TIFF extension guards");
         Check(Editor.OutputPath("sample",1)=="sample.png" && Editor.OutputPath("sample",2)=="sample.jpg" &&
             Editor.OutputPath("sample.JPEG",1)=="sample.JPEG","export extensions");
         var jpeg=Path.ChangeExtension(output,"bend-full.JPEG");
@@ -1095,7 +1167,7 @@ static class Program
         Press(window.Undo);
         Inspect(false);
 
-        window.SetPhoto(new(photo),original,"large.jpg");
+        window.SetPhoto(new(photo),original,name);
         window.AddAnchor(new(6,390));
         window.AddAnchor(new(1528,420));
         Press(window.Finish);

@@ -1,0 +1,27 @@
+#include <windows.h>
+#include "Rollback.h"
+
+ID_TRIAL DIALOGEX 0, 0, 305, 170
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Curve Warp - M6b.2 rollback test"
+FONT 9, "Segoe UI"
+BEGIN
+    LTEXT "", ID_DESCRIPTION, 12, 10, 281, 31
+    LTEXT "Test", -1, 12, 47, 72, 12
+    COMBOBOX ID_CASE, 90, 44, 203, 88, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL
+    LTEXT "Stop after", -1, 12, 71, 72, 12
+    COMBOBOX ID_POINT, 90, 68, 203, 100, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL
+    LTEXT "The test writes output pixels. Even an interrupted test could change the image. Never save over the source.", -1, 12, 92, 281, 24
+    AUTOCHECKBOX "I am using a disposable, single-background test copy.", ID_CONFIRM, 12, 119, 281, 13
+    PUSHBUTTON "Run test", IDOK, 141, 142, 72, 18, WS_DISABLED
+    DEFPUSHBUTTON "Cancel", IDCANCEL, 221, 142, 72, 18
+END
+
+ID_RESULT DIALOGEX 0, 0, 275, 84
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Curve Warp - Checkpoint reached"
+FONT 9, "Segoe UI"
+BEGIN
+    LTEXT "", ID_DETAIL, 12, 10, 251, 44
+    DEFPUSHBUTTON "Close", IDOK, 191, 56, 72, 18
+END

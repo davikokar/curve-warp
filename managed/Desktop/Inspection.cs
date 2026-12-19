@@ -14,6 +14,7 @@ public partial class Editor
     private readonly PreviewQueue<InspectionFrame> inspection=new();
     internal Task InspectionPending => inspection.Drain;
     private InspectionSource? inspectionSource;
+    internal Array? InspectionPixels => inspectionSource?.Decoded?.Pixels;
     private (Mapping Map,Int32Rect Bounds,Interpolation Method,bool AntiAlias)? requestedDetail;
     private Interpolation Method => (Interpolation)MethodPicker.SelectedIndex;
 
@@ -42,35 +43,44 @@ public partial class Editor
 
     // A single serial worker owns the decoded source. Dropping this holder also
     // makes a cancelled decode unreachable when its worker exits.
-    private sealed class InspectionSource(Photo photo)
+    private sealed class InspectionSource(Photo photo,byte[]? captured=null)
     {
         public Photo Photo => photo;
-        private byte[]? pixels;
+        private volatile Array? cached=captured;
+        public PhotoExport.Decoded? Decoded => cached is { } pixels ? new(photo,pixels) : null;
 
-        public InspectionFrame Read(Mapping map,Int32Rect rect,Interpolation method,bool antiAlias,CancellationToken token)
+        public InspectionFrame Read(Mapping map,Int32Rect rect,Interpolation method,bool antiAlias,DisplayTransform? colors,CancellationToken token)
+            => photo.Depth==16 ? ReadPixels<ushort>(map,rect,method,antiAlias,colors,token)
+                              : ReadPixels<byte>(map,rect,method,antiAlias,colors,token);
+
+        private InspectionFrame ReadPixels<T>(Mapping map,Int32Rect rect,Interpolation method,bool antiAlias,
+            DisplayTransform? colors,CancellationToken token) where T : unmanaged, IEquatable<T>
         {
-            if (pixels==null)
+            if (cached==null)
             {
                 PhotoExport.CheckMemory(photo.Width,photo.Height,
-                    GC.GetGCMemoryInfo().TotalAvailableMemoryBytes-GC.GetTotalMemory(false));
-                pixels=PhotoExport.DecodeForDisplay(photo,token);
+                    PhotoExport.Available(),photo.Depth,photo.HasAlpha);
+                cached=PhotoExport.Decode<T>(photo,token,out _,true);
             }
-            int stride=3*rect.Width;
-            BitmapSource Bitmap(byte[] rgb)
+            var pixels=(T[])cached;
+            int stride=photo.Channels*rect.Width;
+            BitmapSource Bitmap(T[] samples)
             {
-                var bitmap=BitmapSource.Create(rect.Width,rect.Height,96,96,PixelFormats.Rgb24,null,rgb,stride);
+                var rgb=colors!=null ? colors.Convert(samples,photo.HasAlpha,token) :
+                    samples is ushort[] words ? PhotoExport.ToRgb8(words,token,photo.HasAlpha) : (byte[])(Array)samples;
+                var bitmap=BitmapSource.Create(rect.Width,rect.Height,96,96,photo.HasAlpha ? PixelFormats.Bgra32 : PixelFormats.Rgb24,null,rgb,stride);
                 bitmap.Freeze();
                 return bitmap;
             }
-            var crop=new byte[checked(stride*rect.Height)];
+            var crop=new T[checked(stride*rect.Height)];
             for (int y=0;y<rect.Height;y++)
             {
                 token.ThrowIfCancellationRequested();
-                Buffer.BlockCopy(pixels,3*((rect.Y+y)*photo.Width+rect.X),crop,y*stride,stride);
+                Array.Copy(pixels,photo.Channels*((rect.Y+y)*photo.Width+rect.X),crop,y*stride,stride);
             }
             var original=Bitmap(crop);
             BitmapSource Render(Interpolation kernel) => Bitmap(FinalRenderer.RenderRegion(map,pixels,
-                rect.X,rect.Y,rect.Width,rect.Height,token,method:kernel,antiAlias:antiAlias));
+                rect.X,rect.Y,rect.Width,rect.Height,token,method:kernel,antiAlias:antiAlias,alpha:photo.HasAlpha));
             var corrected=map.Identity ? original : Render(method);
             var baseline=map.Identity || method==Interpolation.CatmullRom ? null : Render(Interpolation.CatmullRom);
             return new(rect,original,corrected,baseline);
@@ -96,7 +106,7 @@ public partial class Editor
         if (State is not { } state || loading || view.Scale*dpi.DpiScaleX<1-1e-9 ||
             Canvas.ActualWidth<=0 || Canvas.ActualHeight<=0)
         {
-            StopInspection();
+            StopInspection(!retainInspection);
             return;
         }
         var photo=state.Photo;
@@ -131,10 +141,11 @@ public partial class Editor
         bool antiAlias=AntiAlias.IsChecked==true;
         if (requestedDetail==(map,rect,method,antiAlias)) return;
         StopInspection(false);
-        var source=inspectionSource??=new(photo);
+        var source=inspectionSource??=new(photo,capture?.Pixels);
         requestedDetail=(map,rect,method,antiAlias);
         DetailStatus.Text="Refining…";
-        inspection.Submit(token=>source.Read(map,rect,method,antiAlias,token),frame=>
+        var colors=Canvas.Colors;
+        inspection.Submit(token=>source.Read(map,rect,method,antiAlias,colors,token),frame=>
         {
             Canvas.Detail=frame;
             UpdateBaseline();

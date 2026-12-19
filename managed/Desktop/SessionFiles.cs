@@ -46,17 +46,19 @@ public partial class Editor
             var photo=new OpenFileDialog
             {
                 Title=$"Locate original · {file.OriginalName} · {file.Width} × {file.Height}",
-                Filter="RGB8 photographs|*.jpg;*.jpeg;*.png;*.bmp"
+                Filter=PhotoFile.Filter
             };
             return photo.ShowDialog(this)==true?photo.FileName:null;
         });
     }
 
+    private bool retainInspection;
     private async Task RunSessionWork(string message,Func<CancellationToken,Task<string>> operation,
-        Action<string>? onFailure=null)
+        Action<string>? onFailure=null,bool keepInspection=false)
     {
         using var stop=new CancellationTokenSource();
         sessionWork=stop;
+        retainInspection=keepInspection;
         loading=true;
         Refresh(message+" Esc cancels.");
         try { Refresh(await operation(stop.Token)); }
@@ -70,6 +72,7 @@ public partial class Editor
         finally
         {
             sessionWork=null;
+            retainInspection=false;
             loading=false;
             Refresh();
         }
@@ -108,7 +111,7 @@ public partial class Editor
             Refresh("Restoring curves and checking the preview… Esc cancels.");
             var result=await Task.Run(()=>
             {
-                var photo=chosen==null?current!:PhotoFile.Load(chosen);
+                var photo=chosen==null?current!:PhotoFile.Load(chosen,token);
                 var doc=file.Restore(photo,token);
                 var original=PhotoFile.Bitmap(photo,photo.Original);
                 var preview=doc.State.Map.Identity ? original : PhotoFile.Bitmap(photo,doc.State.Pixels);

@@ -30,10 +30,46 @@ public partial class Editor : Window
     private Trace? Active => Canvas.Draft ?? (Canvas.Selected>=0 ? State!.Features[Canvas.Selected].Path : null);
     private bool Editable => Canvas.Selected<0 || State!.Features[Canvas.Selected] is { Visible:true,Protected:false };
     private P Center => new(Canvas.ActualWidth/2,Canvas.ActualHeight/2);
+    private readonly RgbCapture? capture;
+
+    internal Editor(RgbCapture input) : this()
+    {
+        capture=input;
+        WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        EditingTools.Visibility=CurveTools.Visibility=SamplingTools.Visibility=Visibility.Collapsed;
+        OpenPhoto.Visibility=OpenSession.Visibility=Overlays.Visibility=OriginalButton.Visibility=Visibility.Collapsed;
+        ReturnToHost.Visibility=Visibility.Visible;
+        var photo=input.Photo;
+        SetPhoto(new Session(photo),PhotoFile.Bitmap(photo,photo.Original),"Photoshop");
+        Title=$"Curve Warp — Photoshop · {photo.Width} × {photo.Height} px · RGB8 inspection";
+        Refresh("Read-only · Wheel to zoom, drag to pan. Ctrl+1 for full resolution. Esc returns to Photoshop.");
+    }
+
+    private void CloseInspection(object sender,RoutedEventArgs e) => Close();
+
+    // M6b.1 has no photograph. Do not wire standalone commands or shortcuts.
+    internal Editor(string details)
+    {
+        InitializeComponent();
+        Deactivated-=DeactivateEditor;
+        Title="Curve Warp — Photoshop · "+details;
+        MinWidth=480;
+        MinHeight=260;
+        Width=560;
+        Height=310;
+        WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        var panel=new PhotoshopPanel(details);
+        Content=panel;
+        Loaded+=(_,_)=>panel.CancelButton.Focus();
+        PreviewKeyDown+=(_,e)=>{
+            if (e.Key==Key.Escape) { e.Handled=true; Close(); }
+        };
+    }
 
     public Editor()
     {
         InitializeComponent();
+        InitializeColors();
         MethodPicker.ItemsSource=new[]{"Bicubic (Catmull–Rom)","Bilinear","Mitchell–Netravali","Lanczos 3"};
         MethodPicker.SelectedIndex=0;
         MethodPicker.SelectionChanged+=(_,_)=>Refresh();
@@ -77,6 +113,11 @@ public partial class Editor : Window
         List.IsEnabled=ready && !drawing && Canvas.Draft==null;
         if (IsActive && Keyboard.FocusedElement==null) Canvas.Focus();
         UpdateTools(idle);
+        if (capture!=null)
+        {
+            OpenPhoto.IsEnabled=OpenSession.IsEnabled=SaveSession.IsEnabled=Draw.IsEnabled=false;
+            ApplyPreview.IsEnabled=FullExport.IsEnabled=ClosePhoto.IsEnabled=false;
+        }
         Overlays.IsEnabled=!loading && State!=null && !Canvas.Compare && Canvas.References==null;
         Overlays.Content=Canvas.Hidden?"Overlays off":"Overlays on";
         Overlays.Background=Canvas.Hidden?Brushes.DimGray:Brushes.SteelBlue;
@@ -102,23 +143,22 @@ public partial class Editor : Window
     private async void Open(object sender,RoutedEventArgs e)
     {
         if (loading || busy || drag!=null || pan!=null || referenceDrag>=0) return;
-        var picker=new OpenFileDialog { Filter="RGB8 photographs|*.jpg;*.jpeg;*.png;*.bmp" };
+        var picker=new OpenFileDialog { Filter=PhotoFile.Filter };
         if (picker.ShowDialog(this)!=true) return;
         if (State!=null && (State.Features.Length>0 || Canvas.First!=null) &&
             MessageBox.Show(this,"Discard the current preview and traces?","Open photo",MessageBoxButton.OKCancel)!=MessageBoxResult.OK) return;
-        loading=true;
-        Refresh("Opening preview…");
-        try
+        string path=picker.FileName;
+        await RunSessionWork("Opening preview…",async token=>
         {
             var frame=await Task.Run(()=>
             {
-                var photo=PhotoFile.Load(picker.FileName);
+                var photo=PhotoFile.Load(path,token);
                 return new Frame(new Session(photo),PhotoFile.Bitmap(photo,photo.Original));
-            });
+            },token);
+            token.ThrowIfCancellationRequested();
             SetPhoto(frame.State,frame.Image,picker.SafeFileName);
-        }
-        catch (Exception ex) { Refresh(ex.Message,true); }
-        finally { loading=false; Refresh(); }
+            return "Click to draw a curve. Press Enter to finish.";
+        });
     }
 
     internal void SetPhoto(Session session,BitmapSource original,string name)
@@ -140,10 +180,12 @@ public partial class Editor : Window
         List.Items.Clear();
         Canvas.State=session;
         Canvas.Original=Canvas.Preview=original;
+        ResetColors();
+        CheckMonitor(true);
         var p=session.Photo;
-        Metadata.Text=$"{name}   {p.Width} × {p.Height}   ·   RGB8 preview {p.RasterWidth} × {p.RasterHeight}";
+        Metadata.Text=$"{p.Format}   {name}   {p.Width} × {p.Height}   ·   {(p.HasAlpha ? "RGBA8" : "RGB8")} preview {p.RasterWidth} × {p.RasterHeight}";
         Fit(this,new RoutedEventArgs());
-        StartDrawing();
+        if (capture==null) StartDrawing();
     }
 
     private void ShowFrame(Frame frame)
@@ -206,14 +248,14 @@ public partial class Editor : Window
         Refresh();
     }
 
-    private void DeactivateEditor(object sender,EventArgs e)
+    private void DeactivateEditor(object? sender,EventArgs e)
     {
         spaceHeld=false;
         if (pan!=null) EndDrag();
         comparisonKey=Key.None;
-        HideBaseline(sender,e);
+        HideBaseline(this,e);
         Canvas.Compare=false;
-        if (drag!=null) Cancel(sender,new RoutedEventArgs());
+        if (drag!=null) Cancel(this,new RoutedEventArgs());
         Refresh();
     }
 
@@ -352,7 +394,7 @@ public partial class Editor : Window
             queue.Submit(token=>
             {
                 var restored=saved.Restore(current.State,token);
-                return new(restored,PhotoFile.Bitmap(restored.Photo,restored.Pixels));
+                return new(restored,PreviewBitmap(restored,token));
             },Publish,ex=>{
                 navigation.Cancel();
                 restoring=busy=false;
@@ -484,7 +526,7 @@ public partial class Editor : Window
             // Cancelling a pointer revision only cancels its wait, so mouse-up can reuse the work.
             var source=warm?.WaitAsync(token).GetAwaiter().GetResult() ?? state;
             var next=source.Edit(id,path,token);
-            return new(next,PhotoFile.Bitmap(next.Photo,next.Pixels));
+            return new(next,PreviewBitmap(next,token));
         },frame=>
         {
             // A validated frame for this active drag can advance the photo while
@@ -526,7 +568,7 @@ public partial class Editor : Window
         if (State==null || loading || Canvas.Compare || drag!=null || pan!=null || referenceDrag>=0) return;
         Canvas.Focus();
         P q=Pointer(e),p=Canvas.View.Image(q);
-        if (e.ChangedButton==MouseButton.Right && AnchorMenu(q) is { } menu)
+        if (capture==null && e.ChangedButton==MouseButton.Right && AnchorMenu(q) is { } menu)
         {
             e.Handled=true;
             menu.IsOpen=true;
@@ -538,7 +580,7 @@ public partial class Editor : Window
             e.Handled=true;
             return;
         }
-        if (busy || Canvas.Hidden) return;
+        if (capture!=null || busy || Canvas.Hidden) return;
         if (Canvas.References is { } refs)
         {
             if (e.ChangedButton!=MouseButton.Left) return;
@@ -660,6 +702,13 @@ public partial class Editor : Window
 
     private void KeyPressed(object sender,KeyEventArgs e)
     {
+        if (capture!=null)
+        {
+            if (e.Key==Key.Escape) { e.Handled=true; Close(); }
+            else if (e.Key is Key.F or Key.D1 or Key.NumPad1)
+                e.Handled=ViewShortcut(e.Key,Keyboard.Modifiers,e.IsRepeat);
+            return;
+        }
         if (loading)
         {
             if (e.Key==Key.Escape && sessionWork!=null) { Cancel(sender,e); e.Handled=true; }

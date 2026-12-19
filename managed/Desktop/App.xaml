@@ -1,2 +1,2 @@
 <Application x:Class="CurveWarp.Desktop.App" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
- xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" StartupUri="Editor.xaml"/>
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"/>

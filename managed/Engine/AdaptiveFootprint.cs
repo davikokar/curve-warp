@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using CurveWarp.Geometry;
 
 namespace CurveWarp.Imaging;
@@ -54,15 +55,18 @@ internal readonly record struct AdaptiveFootprint(double XX,double XY,double YY,
         return d<1 ? 1+d*d*(1.5*d-2.5) : (2-d)*(2-d)*(.5-.5*d);
     }
 
-    public void Sample(byte[] data,int w,int h,Point p,Span<byte> pixel,Interpolation method)
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    public void Sample<T>(T[] data,int w,int h,Point p,Span<T> pixel,Interpolation method)
+        where T : unmanaged, IEquatable<T>
     {
         double x=Math.Clamp(p.X-.5,0,w-1),y=Math.Clamp(p.Y-.5,0,h-1);
         int left=(int)Math.Ceiling(x-ExtentX),right=(int)Math.Floor(x+ExtentX);
         int top=(int)Math.Ceiling(y-ExtentY),bottom=(int)Math.Floor(y+ExtentY);
+        AlphaSum<T> alpha=default;
         double sum=0,r=0,g=0,b=0;
         for (int j=top;j<=bottom;j++)
         {
-            int row=3*w*Math.Clamp(j,0,h-1);
+            int row=pixel.Length*w*Math.Clamp(j,0,h-1);
             double dy=j-y;
             for (int i=left;i<=right;i++)
             {
@@ -71,16 +75,26 @@ internal readonly record struct AdaptiveFootprint(double XX,double XY,double YY,
                 if (wx==0) continue;
                 double weight=wx*Weight(XY*dx+YY*dy,method);
                 if (weight==0) continue;
-                int k=row+3*Math.Clamp(i,0,w-1);
-                r+=weight*data[k];
-                g+=weight*data[k+1];
-                b+=weight*data[k+2];
+                int k=row+pixel.Length*Math.Clamp(i,0,w-1);
                 sum+=weight;
+                if (pixel.Length==4)
+                {
+                    alpha.Add(data,k,weight);
+                    continue;
+                }
+                r+=weight*RgbSample<T>.Read(data[k]);
+                g+=weight*RgbSample<T>.Read(data[k+1]);
+                b+=weight*RgbSample<T>.Read(data[k+2]);
             }
         }
         if (!(sum>0) || !double.IsFinite(sum)) throw new ArithmeticException("Invalid filter footprint.");
-        pixel[0]=(byte)Math.Clamp(Math.Round(r/sum),0,255);
-        pixel[1]=(byte)Math.Clamp(Math.Round(g/sum),0,255);
-        pixel[2]=(byte)Math.Clamp(Math.Round(b/sum),0,255);
+        if (pixel.Length==4)
+        {
+            alpha.Write(pixel,sum);
+            return;
+        }
+        pixel[0]=RgbSample<T>.Round(r/sum);
+        pixel[1]=RgbSample<T>.Round(g/sum);
+        pixel[2]=RgbSample<T>.Round(b/sum);
     }
 }

@@ -24,12 +24,121 @@ Use the [local restore and Release build](poc-b.md#reproduce-on-windows-x64) fro
 python benchmarks/editor_trial.py
 ```
 
-1. Open an opaque RGB8 JPEG, PNG or BMP. The editor starts in Draw. Wheel zooms around the pointer. Hold Space and left-drag, or right-drag the background, to pan at any zoom. Ctrl+F fits. Ctrl+1 shows actual pixels.
+1. Open an opaque RGB8 JPEG, PNG or BMP, an opaque RGB16 PNG or TIFF, or a straight RGBA8/16 PNG or TIFF. The editor starts in Draw. Wheel zooms around the pointer. Hold Space and left-drag, or right-drag the background, to pan at any zoom. Ctrl+F fits. Ctrl+1 shows actual pixels.
 2. Click two or more distinct anchors. Leave room between moving endpoints and the fixed perimeter. Press Enter. Drag the round handles to trace a bow and the square anchors to reposition joins. Unbound handles move independently. After binding, dragging a handle at a join moves the opposite handle proportionally. Alt keeps the opposite handle fixed. Shift mirrors it exactly. Ctrl-drag a control to translate the trace. Esc discards an unfinished trace.
 3. Choose **Protect feature** to keep the traced feature where it appears now. You can do this before or after deformation. Press Ctrl+P to start a new trace, finish it with Enter, then protect it. Green denotes a protected trace. Select a bound curve in the list to resume editing. Ctrl+Z immediately after protection returns to the editable trace.
 4. Choose **Bind curve**. The photograph stays unchanged. Drag the selected gold line between controls to translate the entire target. Drag squares or circles to reshape it, or use Best fit, Horizontal or Vertical. Press and hold the original comparison button or Ctrl+B to view the uncorrected photo without overlays. Release to return. Before the first correction only the overlays change. **Overlays on/off** (Ctrl+H) shows or hides the curves while preserving the correction. Draw and bind further curves on the accepted preview. Select earlier curves in the list.
 5. Larger bends are supported automatically. A gold **Approximate** label shows the continuous error bound in original pixels when a bend needs the wider preview tolerance.
 6. A rejected target appears red over the last accepted pixels. Adjust it or press Esc. Esc during a drag restores its starting frame. Use **Undo** (Ctrl+Z) and **Redo** (Ctrl+Y) to step through up to 50 completed operations. Undoing a binding returns to the editable trace. Save the session before switching photos or closing. Use **Apply preview…** for a PNG. Photoshop integration remains separate.
+
+### Large-image export · v0.5-M5d · 18 December 2026
+
+Launch `managed/Desktop/bin/Large/Release/net9.0-windows/CurveWarp.Desktop.exe`. To rebuild this copy append `-p:BaseOutputPath=bin/Large/` to the Release command. The previous ICC build remains under `bin/Color`.
+
+1. Open a disposable large RGB16 or RGBA16 TIFF or PNG. Make a bend and press Ctrl+1. Pan across detailed edges and compare the original and bicubic views. Wait for **Full resolution** to let export reuse the native source decode.
+2. Choose **Export full resolution**. Try Esc during rendering, then retry with the same unused filename. Confirm that cancellation leaves the edit intact. Save again under a different name while still at 100%.
+3. Compare lossless results at 100% with the same ICC settings. Check the edges, opacity and detail across the whole image. JPEG still requires confirmation for depth or transparency loss and uses quality 100.
+
+[Strip rendering](algorithms.md#strip-rendering--m5d) limits the native output buffer to 256 rows and normally 16 MiB. The editor keeps the original file and a full native decode for random access. JPEG also needs an RGB8 frame and Windows encoder memory. The [preflight and verification checks](architecture.md#large-image-export-m5d) account for these differences. File size, compressed PNG bytes and TIFF layout can change. Lossless sample values and supported profiles must agree. Native codec calls and disk flushes can delay cancellation. Use a new filename with enough space for the entire output.
+
+#### M5d verification
+
+Run `python benchmarks/large_images.py` after a normal build or set `$env:CURVE_WARP_OUTPUT="Large"` for the isolated build. It uses the existing Python imaging tools, needs several GiB of temporary space and compares against M5c.3 when the Color test binary exists. Each process measures its own peak working set including input bytes, decode, inspection, WPF and codec overhead. Timings include final geometry validation through publication. The uncached tests deliberately decode again after a 1920 × 1080 inspection. The cached tests reuse a completed native decode after cancellation and an injected failure.
+
+One Windows x64 run on the i7-9700 with .NET 9, CPU rendering, one bend, default adaptive Catmull–Rom and an 8192 × 5464 photograph with embedded sRGB gave these results.
+
+| Native TIFF | M5c.3 uncached | M5d uncached | M5d first cached export |
+|---|---:|---:|---:|
+| RGB16 | 1,524 MiB / 1.82 s | 1,160 MiB / 2.13 s | 905 MiB / 1.80 s |
+| RGBA16 | 1,949 MiB / 2.50 s | 1,419 MiB / 3.05 s | 1,091 MiB / 2.68 s |
+
+Peak memory fell in both cases. Uncached TIFF export was slower in this run. Timings depend on scheduling and disk activity. A separate RGB16 PNG run measured 1,062 MiB and 7.60 s compared with 1,425 MiB and 9.46 s in the earlier Color trial. These measurements cover a single bend and do not establish the ten-curve target or Photoshop memory consumption.
+
+All 45 MP TIFF samples matched across both builds, repeat saves and inspection crops. Checks also covered source immutability, ICC bytes, TIFF resolution and strip sizes, JPEG quantization, cancellation, simulated memory pressure, failure during output, retry and destination races. The 54 bends retained 25 strict results, 27 Approximate results and two foldover rejections. Relevant requirements include NFR-MEM-001–005/008, NFR-PERF-006/007/012–015 and AC-014/016/017.
+
+### ICC display · v0.5-M5c.3 · 18 December 2026
+
+Launch `managed/Desktop/bin/Color/Release/net9.0-windows/CurveWarp.Desktop.exe`. Build this separate copy by appending `-p:BaseOutputPath=bin/Color/` to the Release command.
+
+1. Open a tagged Adobe RGB or ProPhoto RGB image. Wait for **ICC on** and hover to read the source and monitor names. An untagged photo uses assumed sRGB for viewing and stays untagged on export.
+2. Click the button to compare with **ICC off**. Click again to restore management. The choice lasts for this editor window. Try different monitors and check the tooltip after moving most of the window across. Reactivate the editor to pick up a changed Windows profile assignment.
+3. Bend a curve. Use Ctrl+1 for native-resolution inspection and hold Ctrl+B for the original. Select Lanczos 3 and hold Ctrl+I to compare bicubic. Check shadows, saturated colors, skin and semitransparent edges. Only the photograph receives the transform.
+4. Export a full-resolution PNG or TIFF. Compare at actual size in a managed viewer with matching profiles and rendering intent. The saved file keeps source-space samples and supported embedded ICC. **Apply preview** remains an untagged eight-bit preview and can look different elsewhere.
+
+**ICC !** indicates a fallback. Hover for the reason. An unsupported source can leave the display unmanaged. A missing or unsupported monitor profile uses sRGB. Files that fail existing decode or metadata checks can still be refused. The [display adapter](architecture.md#desktop-display-colors-m5c3) supports v2/v4 RGB matrix and tone curve profiles. It uses [relative colorimetric conversion](algorithms.md#icc-display-conversion--m5c3) without black point compensation. LUT profiles, soft proofing and HDR are outside this implementation. Physical monitor switching, Windows automatic color management and Photoshop CS6 appearance still require hands-on verification.
+
+#### M5c.3 verification
+
+Run `python benchmarks/color_management.py` after a normal Release build. For the isolated build set `$env:CURVE_WARP_OUTPUT="Color"` in the test shell. The benchmark uses NumPy, Pillow with LittleCMS, scikit-image and tifffile. Local fixtures require AdobeRGB1998.icc, ProPhoto.icm, sRGB Color Space Profile.icm, Dell_U3223QE_Native_v2.icm and Dell_U3223QE_DCIP3_v2.icm under Windows System32/spool/drivers/color. Generated files stay under build. No profile is distributed.
+
+On Windows x64 with .NET 9, Windows reported the Dell U3223QE D6500 DCI-P3 V2 profile for DISPLAY1. All nine comparisons with LittleCMS (relative intent, optimization off) stayed within one RGB8 code per channel. The untagged reference uses analytic sRGB. Independent double-precision conversion of opaque and transparent Adobe RGB TIFFs with nonzero low bits also agreed within one code. Alpha matched exactly at display precision. The comparison PNG shows raw, converted and reference codes side by side. The astronaut fixture assigns wide-gamut profiles to stress the transform. These comparisons assess device codes before physical display.
+
+Offscreen WPF checks cover original, corrected and bicubic inspection, unmanaged comparison, cancellation, cached profile reuse, superseded requests, malformed monitor data and a source with a LUT tag. Session replay preserved the preview. Corrected TIFF exports with management enabled and disabled had identical samples and original ICC bytes. A 512 × 512 bitmap plus conversion took 6.13 ms median over 15 trials with a 235.1 MiB test process peak in one run. These checks cover NFR-QUAL-008, 009 and 021 and support AC-014, 016 and 017.
+
+The editor, transparency, adaptive filtering, RGB16 PNG, TIFF, full-resolution, photographic, Bézier binding, history and continuous constraint suites passed. The 54 bends retained 25 strict results, 27 Approximate results and two foldover rejections.
+
+### Transparency and alpha-aware rendering · v0.5-M5c.2 · 17 December 2026
+
+NFR-QUAL-001–005/007–012/014–019, NFR-MEM-001/004/005, AC-014–019. Append `-p:BaseOutputPath=bin/Alpha/` to the normal Release build for `managed/Desktop/bin/Alpha/Release/net9.0-windows/CurveWarp.Desktop.exe`. The opaque workflows below remain available.
+
+1. Open a truecolor PNG with transparency or a flattened TIFF with one explicitly unassociated alpha channel. Check **RGBA8** or **RGBA16** in the header. The gray checkerboard marks transparency. Esc cancels opening between processing steps.
+2. Bend or straighten a feature crossing a soft edge. Use Ctrl+1 to inspect after refinement, Ctrl+B for the original and Ctrl+I to compare a nondefault method with bicubic. Hide overlays with Ctrl+H. Check thin features and partly transparent edges, including the compressed side.
+3. Choose **Export full resolution** and save PNG or uncompressed TIFF to retain native depth, opacity and supported ICC. The checkerboard never enters either file. Place the result over white, black and colored backgrounds to inspect for fringe colors. **Apply preview** writes a reduced RGBA8 PNG without ICC. JPEG quality 100 requires confirmation before compositing onto white and reducing to RGB8.
+4. Save and reopen a session with the same original. Recheck interpolation and anti-alias settings before comparing final exports.
+
+[Alpha-aware filtering](algorithms.md#5-geometry-validity-and-rendering) excludes hidden colors from visible interpolation and preserves all four channels in unchanged pixels. A newly filtered pixel whose alpha rounds to zero becomes transparent black. Signed filters can still ring. The editor works in encoded RGB. M5c.3 adds ICC display. Associated or unspecified TIFF extras, Photoshop layers and masks, multiple alpha channels, color-key transparency, indexed and grayscale alpha are outside this increment. See the [file and memory contract](architecture.md#6-memory-and-image-integrity).
+
+#### M5c.2 verification
+
+Run `python benchmarks/transparency.py` and `python benchmarks/anti_alias.py` after the normal Release build. Windows x64, .NET SDK 9.0.321, Python 3.11.3, NumPy 1.23.5, OpenCV 4.9, Pillow 11.1 and tifffile 2024.5.22. No new runtime dependency. Fixtures include saturated blue hidden under transparent pixels beside a red-orange edge, random colors with a full alpha ramp and a feathered astronaut photograph. The photograph uses resized RGB8 material. Native 16-bit camera originals, physical dialogs and Photoshop layer behavior remain unverified.
+
+Independent readers found exact native identity, including hidden RGB, and equal PNG and TIFF output. NumPy checked 476,378 positions per interpolation method across both depths within 0.50001 channel levels. A separate integration reference checked reduced alpha. The constant foreground retained its color on white, black, green and checkerboard backgrounds. Diagonal compression checks cover crop agreement, unchanged exterior samples and hidden color for all four methods at both depths.
+
+Offscreen WPF checks exercised the checkerboard preview, Approximate export, original, corrected and bicubic inspection. Further checks cover session replay, ICC bytes, simulated low memory, cancellation and publication races. The 6000 × 4000 RGBA16 fixture exported to TIFF in 1.72 s with an 824 MiB process peak in one run. The 54 bends retained 25 strict, 27 Approximate and two foldover rejections. The opaque editor, RGB16 PNG, TIFF, full-resolution, photographic, Bézier, history and continuous constraint regressions passed.
+
+Before JPEG encoding, white compositing agreed with the independent calculation within half an RGB8 level. WIC still used 4:2:0 chroma subsampling with quality 100. Decoded JPEG mean absolute error was 0.55 and 0.58 levels on the two feathered photos and exceeded 18 levels on random color noise. Use PNG or TIFF for sample comparisons.
+
+### Flattened RGB16 TIFF · v0.5-M5c.1b · 17 December 2026
+
+NFR-QUAL-001–005/007–009/011/012/019/032, NFR-MEM-001/004/005, AC-014–019. Append `-p:BaseOutputPath=bin/Tiff16/` to the normal Release build for `managed/Desktop/bin/Tiff16/Release/net9.0-windows/CurveWarp.Desktop.exe`.
+
+1. Open a flattened RGB16 `.tif` or `.tiff`. For a Photoshop test use a disposable copy with three interleaved channels, normal orientation, no alpha channels or layers, and no compression, LZW or ZIP. Both byte orders are supported.
+2. Check **RGB16** in the header. Edit a curve, inspect with Ctrl+1 and compare with Ctrl+B. Save and reopen a session with the unchanged TIFF. The fast preview and **Apply preview** remain RGB8.
+3. Choose **Export full resolution** and select **TIFF RGB16 (uncompressed)** or enter a new filename ending in .tif or .tiff. The extension takes precedence. PNG remains the default. RGB16 PNG originals can also be exported to TIFF. JPEG quality 100 still requires confirmation of depth loss.
+4. Compare the TIFF with a full-resolution PNG from the same state and settings. Expect equal samples. Display color may differ across viewers. The TIFF carries supported ICC bytes and the resolution reported by WIC. Other metadata such as EXIF, XMP, IPTC and Photoshop resources is omitted. Keep the original.
+
+Only classic TIFF with a single opaque unsigned RGB16 image is supported. Opaque RGB8 TIFF, BigTIFF, multiple pages, subimages, planar storage, rotated images, Photoshop image source data and lossy compression are excluded. Strips and tiles are accepted subject to [directory and codec checks](architecture.md#6-memory-and-image-integrity). Uncompressed output needs roughly six bytes per pixel plus container overhead.
+
+#### M5c.1b verification
+
+Run `python benchmarks/tiff16.py` after the standard build. Windows x64, .NET SDK 9.0.321, Python 3.11.3, tifffile 2024.5.22, OpenCV 4.9 and NumPy 1.23.5. No new runtime package. The suite covers little- and big-endian ramps, strips, tiles, LZW with horizontal prediction, both Deflate codes, noise and an RGB8 astronaut image resized in 16-bit precision. The photographic fixture exercises detail and sub-byte variation. Native camera originals and physical dialogs need hands-on checks.
+
+Independent TIFF readback verified exact identity, 300 by 240 dpi on tagged fixtures, ICC bytes, matching PNG output and 239,615 inverse-coordinate probes per kernel within 0.50001 channel levels. Tests cover session replay, original and bicubic comparison, Approximate export, malformed layouts, cancellation, simulated low memory and destination races. The RGB16 PNG suite checks the reverse export direction.
+
+A disposable copy of the prior PoC A CS6 export `build/fixtures/before16.tif` retained all 1,255,089 channel samples through identity TIFF export. The corrected TIFF and PNG matched. This is an offline file test. No Photoshop operations were performed. The editor, full-resolution RGB8, RGB16 PNG and adaptive filtering regressions passed. The bend sweep retained 25 strict, 27 Approximate and two rejected folds.
+
+Uncompressed TIFF exports of the resized photo took 1.74 s at 6000 × 4000 and 1.89 s at 8192 × 5464, with process peaks of 780 and 1527 MiB. Each process used a single translated line and verified the new file before publication. The larger case also decoded in 99 ms for inspection and rendered a 1920 × 1080 crop in 292 ms. Its samples matched the corresponding output region exactly. Single runs with concurrent regression activity exclude screen presentation.
+
+### Opaque RGB16 PNG · v0.5-M5c.1 · 17 December 2026
+
+NFR-QUAL-001–005/007–009/011/012/014–019, NFR-MEM-001/004/005, AC-014–019. Append `-p:BaseOutputPath=bin/Rgb16/` to the standard Release build for `managed/Desktop/bin/Rgb16/Release/net9.0-windows/CurveWarp.Desktop.exe`.
+
+1. Open a flattened 16-bit RGB PNG. Check **RGB16** in the header. Drawing, dragging and **Apply preview** retain the fast RGB8 preview. Keep the original file for reopening version 1 sessions.
+2. Bend a curve and press Ctrl+1. After **Full resolution** appears, compare the original (Ctrl+B) and bicubic (Ctrl+I with another method selected). All four kernels and adaptive filtering now sample 16-bit channels before reducing the result for the display. Interpolation uses encoded RGB. Use M5c.3 for ICC display.
+3. Select **Export full resolution** and choose PNG for verified RGB16 output, including accepted Approximate bends. JPEG quality 100 prompts before reducing RGB16 to RGB8. An explicit filename extension still determines the encoder. Untagged PNGs stay untagged. Supported embedded ICC profiles travel with full-size output. Preview PNGs remain RGB8 without profiles.
+4. Compare samples at unchanged edges and examine shadow gradients on a genuine high-depth photograph. Try a repeated edit after saving and reopening. Check the selected interpolation and anti-alias settings before comparing exports. These remain window preferences.
+
+The opaque PNG workflow excludes transparency keys, animation, PNG EXIF, incompatible ICC and unsupported native formats. Only the embedded ICC profile is carried over. Other PNG metadata, including standalone gamma and chromaticity tags, is omitted. M5c.3 adds monitor transforms. Linear-light interpolation and Photoshop host transfer remain separate. See [ownership and file checks](architecture.md#6-memory-and-image-integrity) and [sampling](algorithms.md#5-geometry-validity-and-rendering).
+
+#### M5c.1 verification
+
+Run `python benchmarks/rgb16.py` after the standard Release build. Windows x64, .NET SDK 9.0.321, Python 3.11.3, NumPy 1.23.5, Pillow 11.1 and OpenCV 4.9 for independent test decoding. No additional runtime dependency. The synthetic ramp spans all 65,536 codes per channel. The noise and resized astronaut fixtures exercise odd dimensions and tile boundaries. The astronaut fixture uses 16-bit cubic resizing of an RGB8 source. It tests photographic structure and sub-byte variation, with no native camera precision claim.
+
+OpenCV verified exact identity and native RGB16 output. NumPy checked 210,283 inverse-map probes per method across the three fixtures within 0.50001 channel levels. Checks include serial and parallel agreement, sRGB ICC bytes, JPEG quantization, session replay, cancellation, destination races, memory preflight and malformed inputs. The offscreen WPF test exercises an Approximate handle bend, exported samples and three inspection views. The anti-alias trial also exercises RGB16 diagonal compression, stationary pixels and unaligned crops for every method.
+
+The 6000 × 4000 and 8192 × 5464 RGB16 fixtures exported in 5.26 and 9.11 seconds with process peaks of 732 and 1423 MiB. Each process decoded the original, rendered one translated line, encoded and verified the output. The larger case also decoded for inspection in 1.21 seconds and rendered a 1920 × 1080 region in 372 ms. The unaligned region matched independent PNG readback exactly. Cold inspection can exceed the one-second target. These individual measurements include concurrent test activity and exclude interactive display latency.
+
+Generic numeric conversions initially slowed RGB8 sampling. Specializing the per-channel reads and writes brought the 512-square RGB8 Catmull–Rom median from 26.70 to 8.97 ms against 8.54 ms on Prewarm. The bilinear edit plus bitmap median was 15.43 ms against 17.40 ms. Full-resolution RGB8 export samples matched the preserved build. The EditorTests command `--replay archive.curvewarp original.jpg reference.png` also reproduced two Prewarm sessions exactly using default render settings, including one Approximate bend. The 54-bend sweep retained 25 strict, 27 approximate and two folded cases. A prepared edit took 70.9 ms versus 1011.4 ms cold in that run. Results vary with scheduling. The offscreen Prewarm screen comparison was sensitive to a longer output path that changed the measured viewport height. The standard harness passed on both builds. Physical dialogs, wider ICC coverage and native high-depth camera photographs still need hands-on testing.
 
 ### First deformation after Bind · 17 December 2026
 
@@ -125,7 +234,7 @@ Build normally for the tests, then append `-p:BaseOutputPath=bin/Jpeg100/` to th
 3. Choose the file type and enter a new filename. An explicit .jpg, .jpeg or .png extension takes precedence. With no extension the selected type determines the format. Watch the status line for validation, decoding, percentage rendered, encoding and verification. Cancel or Esc stops work before publication. The editor retains the photo and history. Existing files are never replaced. The status line shows the saved path. A failed export displays the destination and reason in a dialog.
 4. Inspect the image externally at 100%. It omits overlays and other metadata, including print resolution. Expect more detail than the bilinear preview. Export samples the immutable full-resolution original with the [selected interpolation method](algorithms.md#interpolation-comparison--m5b2). Use PNG for exact identity and unchanged pixels, including for JPEG input. JPEG is a smaller sharing option. Its lossy encoding can change samples even without deformation. Keep the original and session for future edits.
 
-Unreadable ICC profiles, rotated or mirrored EXIF JPEG, PNG EXIF, animated PNG, transparency and extended BMP headers are unsupported. Untagged inputs stay untagged. Apply preview still omits profiles. The editor preview ignores ICC, so a color-managed viewer may display different colors. No guarantee of matching viewer color appearance, compression antialiasing, preservation of camera metadata or Photoshop interaction. The [memory and file protocol](architecture.md#standalone-full-resolution-export--m5a) describes resource and cancellation limits.
+Unreadable ICC profiles, rotated or mirrored EXIF JPEG, PNG EXIF, animated PNG, transparency and extended BMP headers are unsupported. Untagged inputs stay untagged. Apply preview still omits profiles. This historical build predates the ICC display in M5c.3. No guarantee of matching viewer color appearance, compression antialiasing, preservation of camera metadata or Photoshop interaction. The [memory and file protocol](architecture.md#standalone-full-resolution-export--m5a) describes resource and cancellation limits.
 
 #### M5a verification
 

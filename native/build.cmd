@@ -8,6 +8,9 @@ set "KIT=%ProgramFiles(x86)%\Windows Kits\8.0"
 set "PATH=%VC%\bin\amd64;%KIT%\bin\x64;%PATH%"
 set "INCLUDE=%VC%\include;%KIT%\Include\shared;%KIT%\Include\um;%API%;%API%\photoshop;%API%\pica_sp"
 set "LIB=%VC%\lib\amd64;%KIT%\Lib\win8\um\x64"
+if /i "%~1"=="M6b1" goto bridge
+if /i "%~1"=="M6b2" goto rollback
+if /i "%~1"=="M6c1" goto bridge
 if not exist build\x64 mkdir build\x64
 cd build\x64 || goto fail
 "%SDK%\samplecode\resources\Cnvtpipl.exe" ..\..\native\CurveWarp.r CurveWarp.rc || goto fail
@@ -18,6 +21,42 @@ if /i "%~1"=="test" (
     cl /nologo /W4 /MT /DWIN32 ..\..\native\SmokeTest.cpp user32.lib || goto fail
     SmokeTest.exe || goto fail
 )
+goto done
+:rollback
+if not exist build\M6b2\x64 mkdir build\M6b2\x64
+cd build\M6b2\x64 || goto fail
+set "SRC=..\..\..\native"
+"%SDK%\samplecode\resources\Cnvtpipl.exe" %SRC%\CurveWarp.r CurveWarp.rc || goto fail
+rc /nologo CurveWarp.rc || goto fail
+rc /nologo /fo Rollback.res %SRC%\Rollback.rc || goto fail
+cl /nologo /W4 /MT /O2 /DWIN32 /LD %SRC%\Rollback.cpp %SRC%\Transfer.cpp CurveWarp.res Rollback.res user32.lib /link /OPT:REF /MACHINE:X64 /OUT:CurveWarp.8bf || goto fail
+if /i "%~2"=="test" (
+    cl /nologo /W4 /MT /O2 /DWIN32 %SRC%\RollbackTest.cpp user32.lib || goto fail
+    RollbackTest.exe || goto fail
+)
+goto done
+:bridge
+set "MILESTONE=M6b1"
+if /i "%~1"=="M6c1" set "MILESTONE=M6c1"
+if not exist build\%MILESTONE%\x64 mkdir build\%MILESTONE%\x64
+cd build\%MILESTONE%\x64 || goto fail
+set "SRC=..\..\..\native"
+set "CAPTURE="
+if /i "%~1"=="M6c1" set "CAPTURE=/DRGB_CAPTURE %SRC%\Capture.cpp %SRC%\Transfer.cpp bcrypt.lib"
+"%SDK%\samplecode\resources\Cnvtpipl.exe" %SRC%\CurveWarp.r CurveWarp.rc || goto fail
+rc /nologo CurveWarp.rc || goto fail
+rc /nologo /fo Bridge.res %SRC%\Bridge.rc || goto fail
+cl /nologo /W4 /MT /O2 /DWIN32 /LD %CAPTURE% %SRC%\Bridge.cpp CurveWarp.res Bridge.res user32.lib ole32.lib advapi32.lib /link /MACHINE:X64 /OUT:CurveWarp.8bf || goto fail
+if not exist Desktop mkdir Desktop
+set "EDITOR=..\..\..\managed\Desktop\bin\%MILESTONE%\Release\net9.0-windows"
+copy /Y %EDITOR%\CurveWarp.Desktop.exe Desktop\ >nul || goto fail
+copy /Y %EDITOR%\*.dll Desktop\ >nul || goto fail
+copy /Y %EDITOR%\*.json Desktop\ >nul || goto fail
+if /i "%~2"=="test" (
+    cl /nologo /W4 /MT /O2 /DWIN32 %CAPTURE% %SRC%\BridgeTest.cpp user32.lib /FeBridgeTest.exe || goto fail
+    BridgeTest.exe || goto fail
+)
+:done
 popd
 exit /b 0
 :fail

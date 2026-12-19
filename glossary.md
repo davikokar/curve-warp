@@ -11,6 +11,10 @@ Use these terms in the [PRD](docs/prd.md), user interface, code and tests. A can
 | Image Feature | Recognizable edge or contour, such as a horizon, roofline, arch or window frame. |
 | Geometric Distortion | Unwanted deviation from the intended geometry of a feature. |
 | Image Warping | Spatial transformation of photographic content. |
+| Output Strip | A full-width group of destination rows rendered together from the immutable source. The same storage can be reused for the next rows. |
+| Source Profile | Embedded ICC description of the photograph’s encoded colors. For untagged files the standalone display assumes sRGB. |
+| Monitor Profile | ICC description assigned to the Windows display containing most of the editor. |
+| Display Transform | Mapping of source RGB values to the monitor’s RGB values for viewing. Alpha and saved samples stay independent of this mapping. |
 | Feature-Based Warping | Deformation driven by recognizable image features. |
 | Curve-Based Image Warping | Feature-based warping driven by changes to Control Curves. |
 | Original Image | Immutable source pixels captured at session start. |
@@ -118,6 +122,10 @@ Use these terms in the [PRD](docs/prd.md), user interface, code and tests. A can
 | Term | Meaning |
 |---|---|
 | Pixel | Addressable image sample. |
+| RGB16 | Three unsigned 16-bit channels per pixel. Standalone RGB16 PNG and TIFF use 0 to 65535 per channel. WPF calls the packed format Rgb48. |
+| Straight Alpha | Color is stored independently of opacity. A fully transparent pixel can retain hidden color. Also called unassociated alpha. |
+| Premultiplied Alpha | Color is multiplied by opacity. Filtering this associated color with the same weights as opacity prevents hidden colors from bleeding into visible edges. |
+| Native Depth | The original channel precision used for final sampling before conversion for display or JPEG. |
 | Image Coordinates | Positions independent of zoom and pan. |
 | Screen Coordinates | Positions in the displayed viewport. |
 | Coordinate Transformation | Conversion between coordinate systems. |
@@ -130,6 +138,8 @@ Use these terms in the [PRD](docs/prd.md), user interface, code and tests. A can
 | Bit Depth | Bits representing a channel sample. |
 | Preview / Full Resolution | Interactive display dimensions / original image dimensions. |
 | Host Application | Adobe Photoshop CS6. |
+| Host Session | One invocation of the native filter and its dedicated editor process. The M6b.1 connection test exchanges metadata and can only cancel. |
+| RGB8 Capture | A full-resolution, top-down snapshot of Photoshop RGB8 input and its available document profile. The editor uses the same source for preview reduction and inspection. |
 | Add-in | Overall integration product. The filter is one component. |
 | PiPL | Plug-in Property List, the resource describing a filter and its entry point to Photoshop. |
 | Active Channels | Planes exposed to a filter for the current operation. The count can differ from the document's full channel inventory. |

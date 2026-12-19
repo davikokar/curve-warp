@@ -1,7 +1,9 @@
 using System.Buffers.Binary;
 using System.Collections.ObjectModel;
 using System.IO;
+using System.IO.Compression;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -20,26 +22,38 @@ public partial class Editor
             Refresh("Set the edited radius or press Esc in the radius box before export.",true);
             return;
         }
+        if (State==null) return;
+        var photo=State.Photo;
+        int depth=photo.Depth;
         var dialog=new SaveFileDialog
         {
-            Title="Export full resolution · RGB8",
-            Filter=$"PNG · Lossless|*.png|JPEG · Quality {PhotoExport.JpegQuality}% (lossy)|*.jpg;*.jpeg",AddExtension=false,OverwritePrompt=false,
+            Title=$"Export full resolution · {photo.Format}",
+            Filter=$"PNG · Lossless {photo.Format}|*.png|JPEG RGB8{(photo.HasAlpha ? " on white" : "")} · Quality {PhotoExport.JpegQuality}% (lossy)|*.jpg;*.jpeg"+
+                (depth==16 || photo.HasAlpha ? $"|TIFF {photo.Format} (uncompressed)|*.tif;*.tiff" : ""),
+            AddExtension=false,OverwritePrompt=false,
             FileName=Path.GetFileNameWithoutExtension(photoName)+"-corrected"
         };
-        if (ChooseNewImage(dialog,true) is string path)
+        if (ChooseNewImage(dialog,true,depth,photo.HasAlpha) is string path)
+        {
+            if ((depth==16 || photo.HasAlpha) && PhotoExport.Format(path)=="JPEG" &&
+                MessageBox.Show(this,photo.HasAlpha
+                    ? "JPEG replaces transparency with white and saves a lossy 8-bit copy. Continue?"
+                    : "JPEG reduces the rendered photograph to 8 bits per channel and uses lossy compression. Continue?",
+                    "Export RGB8 JPEG",MessageBoxButton.YesNo,MessageBoxImage.Information,MessageBoxResult.No)!=MessageBoxResult.Yes) return;
             await SaveFull(path,reason=>ExportFailed(path,reason));
+        }
     }
 
     internal static string OutputPath(string path,int filterIndex) =>
-        Path.HasExtension(path) && !path.EndsWith("-corrected",StringComparison.OrdinalIgnoreCase) ? path : path+(filterIndex==2 ? ".jpg" : ".png");
+        Path.HasExtension(path) && !path.EndsWith("-corrected",StringComparison.OrdinalIgnoreCase) ? path : path+(filterIndex switch { 2=>".jpg",3=>".tif",_=>".png" });
 
-    private string? ChooseNewImage(SaveFileDialog dialog,bool allowJpeg)
+    private string? ChooseNewImage(SaveFileDialog dialog,bool allowJpeg,int depth=8,bool alpha=false)
     {
         string? path=null;
         dialog.FileOk+=(_,e)=>
         {
             path=OutputPath(dialog.FileName,dialog.FilterIndex);
-            if (PhotoExport.DestinationError(path,allowJpeg) is not string reason) return;
+            if (PhotoExport.DestinationError(path,allowJpeg,depth,alpha) is not string reason) return;
             e.Cancel=true;
             ExportFailed(path,reason);
         };
@@ -56,6 +70,7 @@ public partial class Editor
             busy || loading || Radius.Text!=CurrentRadius)
             throw new InvalidOperationException("Finish a valid edit before export.");
         var snapshot=State;
+        var inspectionAtStart=inspectionSource;
         var method=Method;
         bool antiAlias=AntiAlias.IsChecked==true;
         return RunSessionWork("Checking final geometry…",async token=>
@@ -63,9 +78,11 @@ public partial class Editor
             IProgress<string> progress=new Progress<string>(message=>{
                 if (sessionWork?.Token==token && !token.IsCancellationRequested) Status.Text=message+" · Esc cancels";
             });
-            await Task.Run(()=>PhotoExport.Save(snapshot,path,token,progress.Report,method,antiAlias),token);
-            return $"Saved {snapshot.Photo.Width} × {snapshot.Photo.Height} RGB8 {PhotoExport.Format(path)} · {path}";
-        },onFailure);
+            await InspectionPending.WaitAsync(token);
+            var cached=inspectionAtStart?.Decoded;
+            await Task.Run(()=>PhotoExport.Save(snapshot,path,token,progress.Report,method,antiAlias,cached),token);
+            return $"Saved {snapshot.Photo.Width} × {snapshot.Photo.Height} {(PhotoExport.Format(path)=="JPEG" ? "RGB8" : snapshot.Photo.Format)} {PhotoExport.Format(path)} · {path}";
+        },onFailure,keepInspection:true);
     }
 }
 
@@ -73,24 +90,62 @@ internal static class PhotoExport
 {
     internal const int JpegQuality=100;
 
-    internal static void CheckMemory(int width,int height,long available)
+    internal static int StripRows(int width,int height,int depth,bool alpha)
     {
-        // Budget native decoder, bitmap, encoder and verification storage alongside managed pixels.
-        long count=(long)width*height;
-        if (count>Array.MaxLength/3 || count*18>available)
-            throw new IOException("Insufficient memory for full-resolution export. Try a smaller photograph.");
+        int stride=checked(width*(alpha ? 4 : 3)*(depth/8));
+        return Math.Min(height,Math.Clamp(16*1024*1024/stride,1,256));
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MemoryStatus
+    {
+        public uint Length,Load;
+        public long TotalPhysical,FreePhysical,TotalPage,FreePage,TotalVirtual,FreeVirtual,Extended;
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
+
+    internal static long Available()
+    {
+        long managed=GC.GetGCMemoryInfo().TotalAvailableMemoryBytes-GC.GetTotalMemory(false);
+        var status=new MemoryStatus { Length=(uint)Marshal.SizeOf<MemoryStatus>() };
+        return GlobalMemoryStatusEx(ref status)
+            ? Math.Min(managed,Math.Min(status.FreePhysical,status.FreePage)) : managed;
+    }
+
+    internal static void CheckMemory(int width,int height,long available,int depth=8,bool alpha=false,
+        bool jpeg=false,bool cached=false)
+    {
+        long count=(long)width*height;
+        int pixelBytes=(alpha ? 4 : 3)*(depth/8);
+        if (width<=0 || height<=0 || depth is not (8 or 16) || count>Array.MaxLength/pixelBytes)
+            throw new IOException("Image dimensions exceed the supported raster size.");
+        long raster=count*pixelBytes;
+        long band=(long)StripRows(width,height,depth,alpha)*width*pixelBytes;
+        // Reserve codec workspace and a fixed margin. A cached source is already
+        // charged against Available(). JPEG still uses the full-frame WPF encoder.
+        long required=(cached ? 0 : raster)+raster+3*band+32L*1024*1024+(jpeg ? 9*count : 0);
+        if (required>available)
+            throw new IOException($"Insufficient memory. Need approximately {(required+1048575)/1048576} MiB free. Close other images and try again.");
+    }
+
+    internal sealed record Decoded(Photo Photo,Array Pixels);
 
     internal static string Format(string path) => Path.GetExtension(path).ToLowerInvariant() switch
     {
         ".jpg" or ".jpeg" => "JPEG",
         ".png" => "PNG",
+        ".tif" or ".tiff" => "TIFF",
         _ => ""
     };
 
-    internal static string? DestinationError(string path,bool allowJpeg)
+    internal static string? DestinationError(string path,bool allowJpeg,int depth=8,bool alpha=false)
     {
-        if (allowJpeg && Format(path)=="") return "Choose a filename ending in .png, .jpg or .jpeg.";
+        if (allowJpeg && Format(path)=="") return depth==16 || alpha
+            ? "Choose a filename ending in .png, .jpg, .jpeg, .tif or .tiff."
+            : "Choose a filename ending in .png, .jpg or .jpeg.";
+        if (Format(path)=="TIFF" && depth!=16 && !alpha) return "TIFF export requires an RGB16 or RGBA original.";
         if (!allowJpeg && Format(path)!="PNG")
             return "Choose a filename ending in .png.";
         if (File.Exists(path) || Directory.Exists(path))
@@ -99,46 +154,94 @@ internal static class PhotoExport
     }
 
     internal static void Save(Session state,string path,CancellationToken token,Action<string> report,
-        Interpolation method=Interpolation.CatmullRom,bool antiAlias=true)
+        Interpolation method=Interpolation.CatmullRom,bool antiAlias=true,Decoded? cached=null)
     {
-        if (DestinationError(path,true) is string reason) throw new IOException(reason);
-        string format=Format(path);
-        bool jpeg=format=="JPEG";
+        if (DestinationError(path,true,state.Photo.Depth,state.Photo.HasAlpha) is string reason) throw new IOException(reason);
         state.ValidateFinal(token);
         var photo=state.Photo;
+        if (photo.Depth==16) SavePixels<ushort>(state,path,token,report,method,antiAlias,cached);
+        else SavePixels<byte>(state,path,token,report,method,antiAlias,cached);
+    }
+
+    private static void SavePixels<T>(Session state,string path,CancellationToken token,Action<string> report,
+        Interpolation method,bool antiAlias,Decoded? cached) where T : unmanaged, IEquatable<T>
+    {
+        string format=Format(path);
+        bool jpeg=format=="JPEG";
+        var photo=state.Photo;
         int w=photo.Width,h=photo.Height;
-        var memory=GC.GetGCMemoryInfo();
-        CheckMemory(w,h,memory.TotalAvailableMemoryBytes-GC.GetTotalMemory(false));
-        report("Decoding original");
-        var source=Decode(photo,token,out var profiles);
-        report("Rendering full resolution");
-        var pixels=FinalRenderer.Render(state.Map,source,token,p=>report($"Rendering full resolution · {p}%"),
-            method:method,antiAlias:antiAlias);
+        var reuse=ReferenceEquals(cached?.Photo,photo) ? cached.Pixels as T[] : null;
+        CheckMemory(w,h,Available(),photo.Depth,photo.HasAlpha,jpeg,reuse!=null);
+        report(reuse==null ? "Decoding original" : "Reusing inspection pixels");
+        // Always recheck export metadata, including when inspection skipped those checks.
+        var source=Decode<T>(photo,token,out var profiles,out var dpi,false,reuse);
+        byte[]? profile=profiles==null ? null : ProfileBytes(profiles[0]);
         token.ThrowIfCancellationRequested();
         string temp=Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!,Guid.NewGuid().ToString("N")+".tmp");
-        report($"Writing {format}");
-        var file=new FileStream(temp,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None);
+        var file=new FileStream(temp,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None,65536);
         try
         {
             using (file)
             {
-                BitmapEncoder encoder=jpeg ? new JpegBitmapEncoder { QualityLevel=JpegQuality } : new PngBitmapEncoder();
-                var bitmap=BitmapSource.Create(w,h,96,96,PixelFormats.Rgb24,null,pixels,w*3);
-                encoder.Frames.Add(BitmapFrame.Create(bitmap,null,null,profiles));
-                encoder.Save(file);
-                if (!jpeg) RemoveEncoderMetadata(file,profiles!=null,token);
-                file.Flush(true);
+                report("Rendering full resolution");
+                int rows=StripRows(w,h,photo.Depth,photo.HasAlpha);
+                var strip=new T[checked(w*rows*photo.Channels)];
+                var encoded=jpeg ? new byte[checked(w*h*3)] : null;
+                var expected=jpeg ? null : new List<byte[]>();
+                using (StripEncoder? encoder=format switch
+                {
+                    "TIFF"=>new TiffStrips(file,photo,rows,dpi,profile),
+                    "PNG"=>new PngStrips(file,photo,profile),
+                    _=>null
+                })
+                {
+                    int percent=0;
+                    for (int top=0;top<h;top+=rows)
+                    {
+                        int height=Math.Min(rows,h-top);
+                        FinalRenderer.RenderRegion(state.Map,source,0,top,w,height,token,method:method,
+                            antiAlias:antiAlias,alpha:photo.HasAlpha,destination:strip);
+                        var samples=strip.AsSpan(0,w*height*photo.Channels);
+                        if (encoded!=null) JpegPixels<T>(samples,encoded.AsSpan(3*w*top),photo.HasAlpha,token);
+                        else
+                        {
+                            expected!.Add(StripDigest(strip,samples.Length,token));
+                            encoder!.Write(MemoryMarshal.AsBytes(samples),token);
+                        }
+                        int next=(int)(100L*(top+height)/h);
+                        if (next>percent) report($"Rendering full resolution · {next}%");
+                        percent=next;
+                        token.ThrowIfCancellationRequested();
+                    }
+                }
+                report($"Writing {format}");
                 token.ThrowIfCancellationRequested();
+                if (encoded!=null)
+                {
+                    var encoder=new JpegBitmapEncoder { QualityLevel=JpegQuality };
+                    var bitmap=BitmapSource.Create(w,h,96,96,PixelFormats.Rgb24,null,encoded,w*3);
+                    encoder.Frames.Add(BitmapFrame.Create(bitmap,null,null,profiles));
+                    encoder.Save(file);
+                }
+                token.ThrowIfCancellationRequested();
+                file.Flush(true);
                 report($"Verifying {format}");
+                token.ThrowIfCancellationRequested();
                 file.Position=0;
-                BitmapDecoder decoder=jpeg ? new JpegBitmapDecoder(file,Options,BitmapCacheOption.None)
-                    : new PngBitmapDecoder(file,Options,BitmapCacheOption.None);
+                BitmapDecoder decoder=format switch
+                {
+                    "JPEG"=>new JpegBitmapDecoder(file,Options,BitmapCacheOption.None),
+                    "TIFF"=>new TiffBitmapDecoder(file,Options,BitmapCacheOption.None),
+                    _=>new PngBitmapDecoder(file,Options,BitmapCacheOption.None)
+                };
+                if (decoder.Frames.Count!=1) throw new IOException("Unexpected image count.");
                 var frame=decoder.Frames[0];
                 if (frame.PixelWidth!=w || frame.PixelHeight!=h) throw new IOException($"{format} dimensions changed.");
-                if (profiles!=null && (frame.ColorContexts is not { Count:1 } saved ||
-                    !ProfileBytes(profiles[0]).SequenceEqual(ProfileBytes(saved[0]))))
+                if (profile!=null && (frame.ColorContexts is not { Count:1 } saved ||
+                    !profile.SequenceEqual(ProfileBytes(saved[0]))))
                     throw new IOException($"The {format} encoder could not preserve the embedded color profile.");
-                Copy(frame,pixels,true,token,exact:!jpeg);
+                if (jpeg) Copy<byte>(frame,null,token,false);
+                else Copy<T>(frame,null,token,photo.HasAlpha,expected,strip);
             }
             token.ThrowIfCancellationRequested();
             File.Move(temp,path,false);
@@ -150,41 +253,9 @@ internal static class PhotoExport
         }
     }
 
-    // WPF adds sRGB, gamma and 96 dpi even to untagged inputs. Compact our own
-    // RGB PNG in place, retaining critical chunks and the original ICC profile with their CRCs.
-    private static void RemoveEncoderMetadata(FileStream file,bool keepProfile,CancellationToken token)
-    {
-        long read=8,write=8;
-        Span<byte> header=stackalloc byte[8];
-        var buffer=new byte[65536];
-        while (read<file.Length)
-        {
-            file.Position=read;
-            file.ReadExactly(header);
-            long size=12L+BinaryPrimitives.ReadUInt32BigEndian(header);
-            if (size>file.Length-read) throw new IOException("Incomplete encoded PNG.");
-            if ((header[4]&32)!=0 && !(keepProfile && header[4..].SequenceEqual("iCCP"u8)))
-            { read+=size; continue; }
-            if (read==write) { read+=size; write+=size; continue; }
-            while (size>0)
-            {
-                token.ThrowIfCancellationRequested();
-                int n=(int)Math.Min(size,buffer.Length);
-                file.Position=read;
-                file.ReadExactly(buffer.AsSpan(0,n));
-                file.Position=write;
-                file.Write(buffer,0,n);
-                read+=n;
-                write+=n;
-                size-=n;
-            }
-        }
-        file.SetLength(write);
-    }
-
     private const BitmapCreateOptions Options=BitmapCreateOptions.IgnoreColorProfile | BitmapCreateOptions.PreservePixelFormat;
 
-    private static byte[] ProfileBytes(ColorContext context)
+    internal static byte[] ProfileBytes(ColorContext context)
     {
         using var stream=context.OpenProfileStream();
         using var buffer=new MemoryStream();
@@ -192,13 +263,60 @@ internal static class PhotoExport
         return buffer.ToArray();
     }
 
-    internal static byte[] Decode(Photo photo,CancellationToken token) => Decode(photo,token,out _);
+    // Composite in encoded space and quantize only once into the RGB8
+    // JPEG frame. The native strip is immediately reusable.
+    internal static void JpegPixels<T>(ReadOnlySpan<T> samples,Span<byte> rgb,bool alpha,CancellationToken token)
+        where T : unmanaged
+    {
+        if (typeof(T)==typeof(ushort))
+        {
+            var words=MemoryMarshal.Cast<T,ushort>(samples);
+            if (!alpha)
+            {
+                for (int i=0;i<words.Length;i++) rgb[i]=(byte)((words[i]+128)/257);
+                return;
+            }
+            for (int i=0,j=0;i<words.Length;i+=4)
+            {
+                if ((i&65535)==0) token.ThrowIfCancellationRequested();
+                double a=words[i+3]/65535.0;
+                for (int c=0;c<3;c++) rgb[j++]=(byte)Math.Round(255-a*(65535-words[i+c])/257);
+            }
+        }
+        else
+        {
+            var bgra=MemoryMarshal.AsBytes(samples);
+            if (!alpha) { bgra.CopyTo(rgb); return; }
+            for (int i=0,j=0;i<bgra.Length;i+=4)
+            {
+                if ((i&65535)==0) token.ThrowIfCancellationRequested();
+                for (int c=2;c>=0;c--) rgb[j++]=(byte)(255-((255-bgra[i+c])*bgra[i+3]+127)/255);
+            }
+        }
+    }
 
-    internal static byte[] DecodeForDisplay(Photo photo,CancellationToken token) =>
-        Decode(photo,token,out _,true);
+    internal static byte[] ToRgb8(ushort[] words,CancellationToken token,bool alpha=false)
+    {
+        var rgb=new byte[words.Length];
+        for (int start=0;start<words.Length;)
+        {
+            token.ThrowIfCancellationRequested();
+            int end=start+Math.Min(65536,words.Length-start);
+            if (alpha) AlphaPreview.Convert(words.AsSpan(start,end-start),rgb.AsSpan(start));
+            else for (int i=start;i<end;i++) rgb[i]=(byte)((words[i]+128)/257);
+            start=end;
+        }
+        return rgb;
+    }
 
-    private static byte[] Decode(Photo photo,CancellationToken token,out ReadOnlyCollection<ColorContext>? profiles,
-        bool displayOnly=false)
+    internal static byte[] Decode(Photo photo,CancellationToken token) => Decode<byte>(photo,token,out _);
+
+    internal static T[] Decode<T>(Photo photo,CancellationToken token,out ReadOnlyCollection<ColorContext>? profiles,
+        bool displayOnly=false) where T : unmanaged, IEquatable<T> =>
+        Decode<T>(photo,token,out profiles,out _,displayOnly);
+
+    private static T[] Decode<T>(Photo photo,CancellationToken token,out ReadOnlyCollection<ColorContext>? profiles,
+        out (double X,double Y) dpi,bool displayOnly,T[]? reuse=null) where T : unmanaged, IEquatable<T>
     {
         token.ThrowIfCancellationRequested();
         if (photo.EncodedOriginal.IsDefaultOrEmpty) throw new IOException("Original photograph unavailable.");
@@ -206,28 +324,84 @@ internal static class PhotoExport
         using var stream=new MemoryStream(bytes,false);
         var decoder=BitmapDecoder.Create(stream,Options,BitmapCacheOption.None);
         var frame=decoder.Frames[0];
-        if (decoder.Frames.Count!=1 || frame.PixelWidth!=photo.Width || frame.PixelHeight!=photo.Height ||
-            (frame.Format!=PixelFormats.Rgb24 && frame.Format!=PixelFormats.Bgr24 && frame.Format!=PixelFormats.Bgr32))
-            throw new NotSupportedException("Export requires a single opaque RGB8 photograph.");
+        if (frame.PixelWidth!=photo.Width || frame.PixelHeight!=photo.Height ||
+            PhotoFile.ValidateFormat(decoder,bytes)!=(photo.Depth==16,photo.HasAlpha) ||
+            (photo.Depth==16 ? typeof(T)!=typeof(ushort) : typeof(T)!=typeof(byte)))
+            throw new NotSupportedException("Original image dimensions or depth changed.");
+        dpi=(frame.DpiX,frame.DpiY);
         profiles=displayOnly ? null : CheckMetadata(decoder,frame,bytes);
-        var pixels=new byte[checked(photo.Width*photo.Height*3)];
-        Copy(frame,pixels,false,token);
+        if (reuse!=null) return reuse;
+        var pixels=new T[checked(photo.Width*photo.Height*photo.Channels)];
+        Copy(frame,pixels,token,photo.HasAlpha);
         return pixels;
     }
 
-    private static void Copy(BitmapFrame frame,byte[] pixels,bool verify,CancellationToken token,bool exact=true)
+    // Retain only ordered SHA-256 digests. Hash independent blocks in parallel
+    // so a single hashing thread does not dominate large uncompressed exports.
+    internal static byte[] StripDigest<T>(T[] buffer,int samples,CancellationToken token) where T : unmanaged
     {
-        int w=frame.PixelWidth,h=frame.PixelHeight,stride=w*3;
-        var rgb=new FormatConvertedBitmap(frame,PixelFormats.Rgb24,null,0);
-        var buffer=verify ? new byte[stride*Math.Min(64,h)] : pixels;
-        for (int y=0;y<h;y+=64)
+        int block=256*1024/(typeof(T)==typeof(ushort) ? 2 : 1);
+        int count=(samples-1)/block+1;
+        var digest=new byte[32*count];
+        var options=new ParallelOptions { CancellationToken=token,
+            MaxDegreeOfParallelism=Math.Clamp(Environment.ProcessorCount-1,1,8) };
+        Parallel.For(0,count,options,i=>{
+            int offset=i*block;
+            var data=MemoryMarshal.AsBytes(buffer.AsSpan(offset,Math.Min(block,samples-offset)));
+            SHA256.HashData(data,digest.AsSpan(32*i,32));
+        });
+        return digest;
+    }
+
+    private static void Copy<T>(BitmapFrame frame,T[]? pixels,CancellationToken token,bool alpha,List<byte[]>? expected=null,T[]? scratch=null)
+        where T : unmanaged, IEquatable<T>
+    {
+        bool high=typeof(T)==typeof(ushort);
+        var format=frame.Format;
+        if (alpha ? format!=(high ? PixelFormats.Rgba64 : PixelFormats.Bgra32)
+            : high ? format!=PixelFormats.Rgb48
+            : format!=PixelFormats.Bgr24 && format!=PixelFormats.Rgb24 && format!=PixelFormats.Bgr32)
+            throw new IOException("Unexpected decoded channel layout.");
+        int w=frame.PixelWidth,h=frame.PixelHeight,samples=w*(alpha ? 4 : 3),stride=samples*(high ? 2 : 1);
+        BitmapSource rgb=high || alpha ? frame : new FormatConvertedBitmap(frame,PixelFormats.Rgb24,null,0);
+        int block=scratch==null ? Math.Min(64,StripRows(w,h,high ? 16 : 8,alpha)) : scratch.Length/samples;
+        var buffer=pixels ?? scratch ?? new T[samples*block];
+        for (int y=0;y<h;y+=block)
         {
             token.ThrowIfCancellationRequested();
-            int rows=Math.Min(64,h-y);
-            rgb.CopyPixels(new Int32Rect(0,y,w,rows),buffer,stride,verify?0:y*stride);
-            if (verify && exact && !pixels.AsSpan(y*stride,rows*stride).SequenceEqual(buffer.AsSpan(0,rows*stride)))
-                throw new IOException("PNG verification failed. Export cancelled.");
+            int rows=Math.Min(block,h-y);
+            // WPF array offsets count elements, stride counts bytes.
+            rgb.CopyPixels(new Int32Rect(0,y,w,rows),buffer,stride,pixels==null ? 0 : y*samples);
+            if (expected!=null && !StripDigest(buffer,rows*samples,token).AsSpan().SequenceEqual(expected[y/block]))
+                throw new IOException("Lossless image verification failed. Export cancelled.");
         }
+    }
+
+    private static bool IsRgbProfile(ReadOnlySpan<byte> bytes) =>
+        bytes.Length>=132 && BinaryPrimitives.ReadUInt32BigEndian(bytes)==bytes.Length &&
+        bytes.Slice(16,4).SequenceEqual("RGB "u8) && bytes.Slice(36,4).SequenceEqual("acsp"u8);
+
+    // Compare the original iCCP payload with the context WIC will pass to the encoder.
+    private static void ValidateRgbProfile(ReadOnlySpan<byte> chunk,ColorContext context)
+    {
+        const string invalid="Invalid or incompatible RGB PNG profile.";
+        int name=chunk.IndexOf((byte)0);
+        if (name is <1 or >79 || chunk.Length<=name+2 || chunk[name+1]!=0)
+            throw new NotSupportedException(invalid);
+        var expected=ProfileBytes(context);
+        if (!IsRgbProfile(expected))
+            throw new NotSupportedException(invalid);
+        using var compressed=new MemoryStream(chunk[(name+2)..].ToArray(),false);
+        using var profile=new ZLibStream(compressed,CompressionMode.Decompress);
+        Span<byte> buffer=stackalloc byte[4096];
+        for (int offset=0;offset<expected.Length;)
+        {
+            int n=profile.Read(buffer);
+            if (n==0 || n>expected.Length-offset || !buffer[..n].SequenceEqual(expected.AsSpan(offset,n)))
+                throw new NotSupportedException(invalid);
+            offset+=n;
+        }
+        if (profile.ReadByte()!=-1) throw new NotSupportedException(invalid);
     }
 
     // Windows may return an EXIF color space alongside the embedded JPEG profile.
@@ -263,13 +437,22 @@ internal static class PhotoExport
         return parts.SelectMany(p=>p).ToArray();
     }
 
-    private static ReadOnlyCollection<ColorContext>? CheckMetadata(BitmapDecoder decoder,BitmapFrame frame,ReadOnlySpan<byte> bytes)
+    internal static ReadOnlyCollection<ColorContext>? CheckMetadata(BitmapDecoder decoder,BitmapFrame frame,byte[] bytes,TiffDirectory? tiff=null,bool display=false)
     {
         const string profile="Cannot preserve the embedded RGB profile from this photograph.";
+        if (decoder is TiffBitmapDecoder)
+        {
+            var embedded=(tiff ?? new TiffDirectory(bytes)).Profile;
+            if (embedded.IsEmpty) return null;
+            if (IsRgbProfile(embedded) && frame.ColorContexts!=null)
+                foreach (var context in frame.ColorContexts)
+                    if (embedded.SequenceEqual(ProfileBytes(context))) return new([context]);
+            throw new NotSupportedException(profile);
+        }
         if (decoder is JpegBitmapDecoder)
         {
             var orientation=(frame.Metadata as BitmapMetadata)?.GetQuery("/app1/ifd/{ushort=274}");
-            if (orientation!=null && Convert.ToInt32(orientation)!=1)
+            if (!display && orientation!=null && Convert.ToInt32(orientation)!=1)
                 throw new NotSupportedException("Export requires normal EXIF orientation.");
             var embedded=JpegProfile(bytes);
             if (embedded==null) return null;
@@ -284,23 +467,25 @@ internal static class PhotoExport
             // WIC may not expose all PNG metadata via BitmapFrame.
             for (int pos=8;pos<=bytes.Length-12;)
             {
-                int length=BinaryPrimitives.ReadInt32BigEndian(bytes[pos..]);
+                int length=BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(pos));
                 if (length<0 || length>bytes.Length-pos-12) throw new IOException("Invalid PNG chunk.");
-                var type=bytes.Slice(pos+4,4);
+                var type=bytes.AsSpan(pos+4,4);
                 if (type.SequenceEqual("iCCP"u8))
                 {
                     if (profiles!=null || frame.ColorContexts is not { Count:1 } contexts)
                         throw new NotSupportedException(profile);
+                    if (display || frame.Format!=PixelFormats.Bgr24 && frame.Format!=PixelFormats.Rgb24)
+                        ValidateRgbProfile(bytes.AsSpan(pos+8,length),contexts[0]);
                     profiles=contexts;
                 }
                 if (type.SequenceEqual("eXIf"u8) || type.SequenceEqual("acTL"u8) || type.SequenceEqual("tRNS"u8))
-                    throw new NotSupportedException("PNG EXIF, animation and transparency are unsupported for export.");
+                    throw new NotSupportedException("PNG EXIF, animation and color-key transparency are unsupported.");
                 if (type.SequenceEqual("IEND"u8)) return profiles;
                 pos+=length+12;
             }
             throw new IOException("Incomplete PNG.");
         }
-        else if (decoder is not BmpBitmapDecoder || BinaryPrimitives.ReadUInt32LittleEndian(bytes[14..])>40)
+        else if (decoder is not BmpBitmapDecoder || BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(14))>40)
             throw new NotSupportedException("Choose an unprofiled JPEG, PNG or basic BMP for export.");
         return null;
     }

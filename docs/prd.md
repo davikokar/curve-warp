@@ -2,7 +2,7 @@
 
 ## 1. Document control
 
-Version 1.0 · 13 December 2026 · Davide Seddio · photoshop-cs6-addin · English
+Version 1.1 · 23 December 2026 · Davide Seddio · Curve Warp · English
 
 Consolidated baseline from six rounds. IDs are permanent. Never reuse a retired ID. Priorities apply at the listed milestone. Must blocks release, Should requires justification for deferral, Could is optional and Won’t excludes scope. Later releases inherit earlier requirements. Targets marked provisional need evidence before becoming release gates.
 
@@ -10,13 +10,24 @@ Consolidated baseline from six rounds. IDs are permanent. Never reuse a retired 
 
 Curve Warp is an interactive image deformation tool that allows users to define and bind control curves to image features, then reshape or straighten those curves while automatically deforming the underlying image in a smooth and continuous manner.
 
+### Supported products
+
+| Product | Input and output | Required environment |
+|---|---|---|
+| Curve Warp Desktop | Open a local photograph, save and reopen editable sessions, export a corrected file | Windows x64, with or without Photoshop |
+| Curve Warp for Photoshop | Capture the active photograph, edit it and return the validated result through the filter | Windows x64 with Adobe Photoshop CS6 x64 |
+
+Both products share Curve Warp Engine, the editing model and the editor interface. The engine is an internal component. Shared correction, quality, privacy and reliability requirements apply to both products. File and host requirements apply to their respective workflows. Each product needs its own release evidence. See the [development roadmap](roadmap.md) for implemented capabilities and remaining work.
+
+Revision 1.1 promotes FR-AUTO-008 from optional future work to a required v0.5 Desktop deliverable. FR-HOST-014 retains its original independence requirement. Neither change implies a production release.
+
 ## 3. Objectives
 
 Preserve detail, color and natural proportions. Let users correct geometry directly, see the result immediately and reproduce it later. Keep compatible geometric corrections simultaneous, preserve original data and reject invalid output.
 
 ## 4. Users
 
-Landscape, travel, architectural and panoramic photographers, retouchers and HDR workflow developers. Assume basic Photoshop and navigation knowledge. Require no mathematical expertise.
+Landscape, travel, architectural and panoramic photographers, retouchers and HDR workflow developers. Assume basic image navigation skills. Only add-in users need Photoshop experience. Require no mathematical expertise.
 
 ## 5. Use cases
 
@@ -35,6 +46,8 @@ Landscape, travel, architectural and panoramic photographers, retouchers and HDR
 | UC-011 | Inspect stretching and compression |
 | UC-012 | Process a large panorama |
 | UC-013 | Automate processing from a saved correction |
+| UC-014 | Correct a local photograph and export a new file on a PC without Photoshop |
+| UC-015 | Correct a Photoshop document and reverse the result with one Photoshop Undo |
 
 ## 6. Scope
 
@@ -46,7 +59,10 @@ Use the [glossary](../glossary.md). An immutable Original Image, Source Curve an
 
 ## 8. Workflow
 
-Open the photograph, launch Curve Warp, trace and refine a feature, bind it, edit its target, adjust influence, add constraints, inspect, optionally save and Apply or Cancel. Unbound edits leave existing deformation unchanged. Bound edits update the common preview. Only explicit Edit Source may change bound source geometry. Cancel discards the session without changing the host document.
+In either product, trace and refine a feature, bind it, edit its target, adjust influence, add constraints and inspect. Unbound edits leave existing deformation unchanged. Bound edits update the common preview. Only explicit Edit Source may change bound source geometry. Conflicts and foldovers block final output in both products.
+
+- **Desktop** opens a local photograph. Save or reopen a `.curvewarp` session independently of exporting a corrected image. Cancelling export keeps the session available and leaves the original and existing files intact.
+- **Photoshop** starts from the Filter menu. Apply returns the accepted correction as one undoable host operation. Cancel exits without changing the document. The v0.5 session file workflow belongs to Desktop. Saving sessions from the add-in remains a separate decision.
 
 ## 9. Functional requirements
 
@@ -211,7 +227,7 @@ Requires FR-BIND-001 and FR-DEF-001.
 | FR-DEF-028 | 0.5 · Must | Preserve the last valid deformation |
 | FR-DEF-029 | 1.5 · Should | Link intersections explicitly and update both targets on movement |
 
-Surrounding displacement may change while corrected features stay on target. Conflicting destinations for the same original point must block Apply. Explain affected curves and permit correction. Never silently relax hard constraints.
+Surrounding displacement may change while corrected features stay on target. Conflicting destinations for the same original point must block full-resolution export and Apply. Explain affected curves and permit correction. Never silently relax hard constraints.
 
 ### 9.9 Protection
 
@@ -283,7 +299,7 @@ Use solid unbound lines, green protection indicators, highlighted selection, squ
 | FR-UI-006 | 0.5 · Must | Properties Panel |
 | FR-UI-007 | 1.0 · Must | Preview Panel |
 | FR-UI-008 | 1.0 · Should | Status Bar with coordinates, zoom and contextual help |
-| FR-UI-009 | 0.5 · Must | Apply, Cancel and Reset |
+| FR-UI-009 | 0.5 · Must | Product-specific final output (Export full resolution or Apply), Cancel and Reset |
 | FR-UI-010 | 1.0 · Must | Collapsible panels |
 | FR-UI-011 | 1.0 · Should | Dark and light themes |
 | FR-UI-012 | 1.0 · Must | High-DPI scaling |
@@ -363,7 +379,7 @@ Include geometry, binding, source edits, transformations, parameters, masks, lin
 | FR-SESSION-011 | 1.0 · Must | Confirm discarding work |
 | FR-SESSION-012 | 1.0 · Must | Recover last valid configuration |
 
-Preserve dimensions, metadata needed for matching, correspondence, source and target geometry, handles, states, influence, protection, masks, links, groups, editing and rendering parameters. Exclude original pixels by default. Preserve previous valid save on interruption where possible. Reject unsupported versions safely.
+FR-SESSION-001 through FR-SESSION-012 apply to Desktop. Preserve dimensions, metadata needed for matching, correspondence, source and target geometry, handles, states, influence, protection, masks, links, groups, editing and rendering parameters. Exclude original pixels by default. Preserve previous valid save on interruption where possible. Reject unsupported versions safely.
 
 ### 9.17 Presets
 
@@ -397,9 +413,9 @@ Reproduce mapping on aligned exposures. Semantic alignment of differently framed
 | FR-HOST-011 | 1.5 · Should | Selected Layers |
 | FR-HOST-012 | 1.5 · Should | Associated masks |
 | FR-HOST-013 | 0.1 · Must | Cancel without document changes |
-| FR-HOST-014 | 0.1 · Must | Run independently of Photoshop |
+| FR-HOST-014 | 0.1 · Must | Run the engine and editor independently of Photoshop |
 
-Identify destructive modes and disable unsupported output options.
+FR-HOST-014 applies to the shared engine and Desktop. The other FR-HOST requirements apply to the add-in. Identify destructive modes and disable unsupported output options.
 
 ### 9.19 Automation
 
@@ -412,11 +428,21 @@ Identify destructive modes and disable unsupported output options.
 | FR-AUTO-005 | 2.0+ · Should | Batch |
 | FR-AUTO-006 | 2.0+ · Should | Programmatic API |
 | FR-AUTO-007 | 2.0+ · Should | Python pipeline integration |
-| FR-AUTO-008 | 2.0+ · Could | Standalone end-user application |
+
+### 9.20 Curve Warp Desktop
+
+| ID | Release · priority | Requirement |
+|---|---|---|
+| FR-AUTO-008 | 0.5 · Must | Deliver a standalone end-user application that runs without Photoshop, its plug-ins or the Adobe SDK |
+| FR-DESK-001 | 0.5 · Must | Open supported local photographs and explain unsupported formats without losing the current session |
+| FR-DESK-002 | 0.5 · Must | Save and reopen editable sessions against the matching original (FR-SESSION-001 through FR-SESSION-007) |
+| FR-DESK-003 | 0.5 · Must | Export full-resolution PNG, TIFF and JPEG where supported. Preserve depth, alpha and ICC where representable and explain lossy conversions before export |
+| FR-DESK-004 | 0.5 · Must | Publish only complete exports to new files. Preserve the source and allow retry after cancellation or recoverable failure |
+| FR-DESK-005 | 1.0 · Must | Provide independent installation, update and removal without altering the Photoshop installation |
 
 ## 10. Non-functional requirements
 
-Provisional v1.0 reference workload is 45 MP and up to ten moderately complex curves on an i7-9700, 32 GB, RTX 2060 6 GB, Windows 11 x64, CS6 x64. Record viewport, image, curves and acceleration. Favor responsive previews and final fidelity over render speed.
+Provisional v1.0 reference workload is 45 MP and up to ten moderately complex curves on an i7-9700, 32 GB, RTX 2060 6 GB, Windows 11 x64. Include CS6 x64 for add-in trials only. Record viewport, image, curves and acceleration. Favor responsive previews and final fidelity over render speed.
 
 | ID | Release · priority | Requirement |
 |---|---|---|
@@ -444,7 +470,7 @@ Provisional v1.0 reference workload is 45 MP and up to ten moderately complex cu
 | NFR-MEM-004 | 0.5 · Must | Release temporary resources promptly |
 | NFR-MEM-005 | 0.5 · Must | Detect insufficient memory |
 | NFR-MEM-006 | 1.0 · Should | Configurable budget |
-| NFR-MEM-007 | 0.5 · Must | Preserve Photoshop resources |
+| NFR-MEM-007 | 0.5 · Must | Preserve Photoshop resources during add-in use |
 | NFR-MEM-008 | 1.0 · Should | Target under 2 GiB additional peak RAM for normal 45 MP RGB16 editing excluding host buffers |
 | NFR-COMP-001 | 1.0 · Target | Optimize through 50 MP |
 | NFR-COMP-002 | 1.0 · Target | Support through 200 MP with reduced performance |
@@ -497,7 +523,7 @@ Assess mapping independently of user tracing error at full resolution. Exact pre
 |---|---|
 | NFR-COMP-004 | Windows 11 x64 primary |
 | NFR-COMP-005 | Windows 10 x64 secondary |
-| NFR-COMP-006 | CS6 x64 mandatory |
+| NFR-COMP-006 | CS6 x64 mandatory for the add-in only |
 | NFR-COMP-007 | CS6 x86 excluded |
 | NFR-COMP-008 | Recent Photoshop versions future |
 | NFR-COMP-009 | macOS future |
@@ -557,7 +583,7 @@ Preserve future commercial options. Distribution remains undecided.
 | AC-005 | Two-point fit → reference positions preserved |
 | AC-006 | Distant corrections → independent geometry |
 | AC-007 | Compatible overlaps → both targets satisfied |
-| AC-008 | Incompatible targets → conflict blocks Apply |
+| AC-008 | Incompatible targets → conflict blocks full-resolution export and Apply |
 | AC-009 | Reorder curves → equivalent mapping |
 | AC-010 | Insert redundant anchors → unchanged geometry and fit |
 | AC-011 | Protect region → unchanged fully protected pixels |
@@ -575,18 +601,25 @@ Preserve future commercial options. Distribution remains undecided.
 | AC-023 | Foldover → reject |
 | AC-024 | Final render → no overlays |
 | AC-025 | Incompatible session → warn before use |
+| AC-026 | Desktop on Windows without Photoshop or SDK → launch, edit, save, reopen and export offline |
+| AC-027 | Cancel or fail Desktop export → source and existing destination unchanged, no partial output, retry succeeds |
+| AC-028 | Matched RGB8 inputs, edits and sampling settings → identical lossless full-resolution samples and matching profile across products |
+| AC-029 | Add-in Apply → one History operation, immediate Undo restores original samples, profile and document state |
+| AC-030 | Install, update and remove Desktop alongside the add-in → add-in remains operational and saved user work survives |
 
 Test grids, checkerboards, lines, sinusoids, arcs, intersections, gradients, edges and repetitive patterns. Preserve originals. Include horizons, mountains, castles, towers, facades, wide-angle scenes, foliage, reflections, night photos, panoramas and HDR. Compare geometry, pixel differences, unaffected areas, color, sharpness, artifacts, time and peak RAM. At v1.5 add HTML reports with originals, expected and actual images, differences, measurements and results.
 
-Release only after applicable Must requirements and mandatory scenarios pass. Document deferred Should items, compatibility, performance and limitations. Resolve critical corruption and data loss issues.
+Evaluate each product against its applicable Must requirements and mandatory scenarios before release. Validate shared changes in both products. Record any untested workflow explicitly. Document deferred Should items, compatibility, performance and limitations. Resolve critical corruption and data loss issues.
 
 ## 16. Release roadmap
+
+The [development roadmap](roadmap.md) sequences engineering milestones. These version targets describe product acceptance. Passing a diagnostic milestone alone does not satisfy a release target.
 
 | Version | Milestone | Exit evidence |
 |---|---|---|
 | 0.1 | Two independent proofs | Host round trip, standalone horizon and two-feature correction, validity, resource measurements and documented decisions |
-| 0.5 | MVP | Correct a real photograph, save, reopen and apply through CS6 |
-| 1.0 | Production | Complete tracing, correction, protection, persistence and quality workflow on representative photographs |
+| 0.5 | Two-product MVP | Desktop corrects, saves, reopens and exports without Photoshop. The add-in applies a real correction in CS6 with Undo. Verify equivalent output on common inputs |
+| 1.0 | Production | Validate both product packages, independent Desktop installation and the applicable tracing, correction, persistence and quality workflows |
 | 1.5 | Advanced | Validate variable influence, soft constraints, links, diagnostics and feasible integration extensions |
 | 2.0+ | Extended | Prioritize automation, advanced geometry, protection, modes and distribution separately |
 
@@ -619,7 +652,7 @@ Compare MLS and line constraints, TPS, radial basis functions, meshes, ARAP and 
 
 ## 18. Assumptions and open questions
 
-Assume Windows x64, CS6 x64, mostly RGB, high-resolution 16-bit workflows and CPU-only operation as a supported path. Resolve these through experiments.
+Assume Windows x64 for both products, CS6 x64 for the add-in, mostly RGB, high-resolution 16-bit workflows and CPU-only operation as a supported path. Resolve these through experiments.
 
 | ID | Description |
 |---|---|
@@ -643,6 +676,6 @@ Consider automatic horizons, intelligent architectural lines, protection suggest
 
 ## 20. References and maintenance
 
-[Agent instructions](../AGENTS.md) · [Glossary](../glossary.md) · [Architecture](architecture.md) · [Algorithms](algorithms.md) · [Technology stack](tech-stack.md)
+[Agent instructions](../AGENTS.md) · [Glossary](../glossary.md) · [Development roadmap](roadmap.md) · [Architecture](architecture.md) · [Algorithms](algorithms.md) · [Technology stack](tech-stack.md)
 
 Future design, conventions, testing and decisions documents own detailed UI behavior, coding rules, test procedures and ADRs. Trace implementation and tests to stable IDs. Record revisions and benchmark evidence before changing targets.

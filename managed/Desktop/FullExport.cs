@@ -164,6 +164,13 @@ internal static class PhotoExport
         else SavePixels<byte>(state,path,token,report,method,antiAlias,cached);
     }
 
+    internal static void RenderStrip<T>(Session state,T[] source,T[] strip,int top,int height,
+        Interpolation method,bool antiAlias,CancellationToken token) where T : unmanaged, IEquatable<T>
+    {
+        FinalRenderer.RenderRegion(state.Map,source,0,top,state.Photo.Width,height,token,method:method,
+            antiAlias:antiAlias,alpha:state.Photo.HasAlpha,destination:strip);
+    }
+
     private static void SavePixels<T>(Session state,string path,CancellationToken token,Action<string> report,
         Interpolation method,bool antiAlias,Decoded? cached) where T : unmanaged, IEquatable<T>
     {
@@ -200,8 +207,7 @@ internal static class PhotoExport
                     for (int top=0;top<h;top+=rows)
                     {
                         int height=Math.Min(rows,h-top);
-                        FinalRenderer.RenderRegion(state.Map,source,0,top,w,height,token,method:method,
-                            antiAlias:antiAlias,alpha:photo.HasAlpha,destination:strip);
+                        RenderStrip(state,source,strip,top,height,method,antiAlias,token);
                         var samples=strip.AsSpan(0,w*height*photo.Channels);
                         if (encoded!=null) JpegPixels<T>(samples,encoded.AsSpan(3*w*top),photo.HasAlpha,token);
                         else

@@ -1,6 +1,8 @@
 #pragma once
 #include "Transfer.h"
 
+bool captureDigest(const BYTE* data, DWORD size, BYTE* digest);
+
 // CW02 extension. Only the duplicated, read-only child handle crosses the pipe.
 struct CaptureInfo
 {

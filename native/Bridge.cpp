@@ -61,7 +61,12 @@ struct Bridge
     bool connected, ready, failed, polling;
 #ifdef RGB_OUTPUT
     Output output;
+#ifdef RGB_APPLY
+    DWORD attempts;
+    char reply[6 + sizeof(Target) + 32];
+#else
     char reply[6 + sizeof(Target)];
+#endif
     ULONGLONG finishing;
 #else
     char reply[6];
@@ -101,7 +106,9 @@ struct Bridge
         if (tail - exe + _countof(suffix) > MAX_PATH) return L"Editor path too long.";
         wcscpy_s(tail, MAX_PATH - (tail - exe), suffix);
         swprintf_s(command, L"\"%s\" --photoshop %s %lu", exe, session, image.host);
-#ifdef RGB_OUTPUT
+#ifdef RGB_APPLY
+        wcscat_s(command, L" --apply");
+#elif defined(RGB_OUTPUT)
         wcscat_s(command, L" --output");
 #elif defined(RGB_EDIT)
         wcscat_s(command, L" --edit");
@@ -187,7 +194,7 @@ struct Bridge
 #ifdef RGB_OUTPUT
             if (!output.send(process, pipe, capture.info, image.width, image.height))
             {
-                error(L"Cannot allocate diagnostic output.");
+                error(L"Cannot allocate Photoshop output.");
                 return;
             }
 #endif
@@ -197,9 +204,15 @@ struct Bridge
         if (!complete)
         {
             DWORD available = 0, received = 0;
+            DWORD wanted = DWORD(sizeof(reply)) - used;
+#ifdef RGB_APPLY
+            // A begin byte freezes a new revision. Never consume a following
+            // retry or completion as part of the same command.
+            if (used < 6) wanted = 6 - used;
+#endif
             if (!PeekNamedPipe(pipe, NULL, 0, NULL, &available, NULL) ||
                 (!available && exited) ||
-                (available && !ReadFile(pipe, reply + used, DWORD(sizeof(reply)) - used, &received, NULL)))
+                (available && !ReadFile(pipe, reply + used, wanted, &received, NULL)))
             {
                 error(L"Editor connection lost. No output was requested.");
                 return;
@@ -211,7 +224,31 @@ struct Bridge
                 ready = true;
                 SetDlgItemTextW(image.owner, ID_HINT, L"Editor connected. Cancel here or in Curve Warp.");
             }
-#ifdef RGB_OUTPUT
+#ifdef RGB_APPLY
+            if (used >= 6)
+            {
+                if (reply[5] == 'B')
+                {
+                    if (++attempts == 0) { error(L"Invalid Apply revision."); return; }
+                    output.target.revision = attempts;
+                    used = 5;
+                    return;
+                }
+                if (!finishing) finishing = now;
+                if (reply[5] == 'C') complete = true;
+                else if (reply[5] != 'P' || !attempts ||
+                         (used == sizeof(reply) && memcmp(reply+6,&output.target,sizeof(Target))))
+                {
+                    error(L"Invalid photographic output descriptor.");
+                    return;
+                }
+                else if (used == sizeof(reply))
+                {
+                    memcpy(output.digest,reply+6+sizeof(Target),sizeof(output.digest));
+                    complete = true;
+                }
+            }
+#elif defined(RGB_OUTPUT)
             if (used >= 6)
             {
                 if (!finishing) finishing = now;
@@ -244,7 +281,7 @@ struct Bridge
 #ifdef RGB_OUTPUT
                 DWORD extra = 0;
                 if (PeekNamedPipe(pipe, NULL, 0, NULL, &extra, NULL) && extra)
-                    error(L"Invalid diagnostic output length.");
+                    error(L"Invalid editor output length.");
                 else if (!stopping && reply[5] != 'C') EndDialog(image.owner, IDOK);
                 else
 #endif
@@ -284,7 +321,7 @@ static INT_PTR CALLBACK dialog(HWND window, UINT msg, WPARAM wp, LPARAM lp)
     return FALSE;
 }
 
-#ifdef RGB_OUTPUT
+#if defined(RGB_OUTPUT) && !defined(RGB_APPLY)
 static INT_PTR CALLBACK checkpoint(HWND window, UINT msg, WPARAM wp, LPARAM lp)
 {
     if (msg == WM_INITDIALOG)
@@ -300,7 +337,7 @@ static INT_PTR CALLBACK checkpoint(HWND window, UINT msg, WPARAM wp, LPARAM lp)
 }
 #endif
 
-// FR-HOST-013. Only validated CW03 diagnostic output can return success.
+// FR-HOST-013. Only validated output can return success.
 extern "C" __declspec(dllexport) void PluginMain(int16 selector, FilterRecordPtr r, intptr_t*, int16* result)
 {
     if (!result) return;
@@ -322,7 +359,9 @@ extern "C" __declspec(dllexport) void PluginMain(int16 selector, FilterRecordPtr
     Metadata packet = { {'C','W','0','1'}, width, height, r->planes, r->depth, GetCurrentProcessId(), NULL };
     b.image = packet;
 #ifdef RGB_CAPTURE
-#ifdef RGB_OUTPUT
+#ifdef RGB_APPLY
+    b.image.version[3] = '4';
+#elif defined(RGB_OUTPUT)
     b.image.version[3] = '3';
 #else
     b.image.version[3] = '2';
@@ -348,6 +387,7 @@ extern "C" __declspec(dllexport) void PluginMain(int16 selector, FilterRecordPtr
     if (action == IDOK)
     {
         *result = b.output.publish(*r, b.capture.mapping, b.reply[5]);
+#ifndef RGB_APPLY
         if (b.output.interrupted)
         {
             int total = ((width+255)/256)*((height+255)/256);
@@ -357,6 +397,7 @@ extern "C" __declspec(dllexport) void PluginMain(int16 selector, FilterRecordPtr
             DialogBoxParamW(reinterpret_cast<HINSTANCE>(&__ImageBase), MAKEINTRESOURCEW(ID_PROBE),
                 owner, checkpoint, reinterpret_cast<LPARAM>(message));
         }
+#endif
     }
 #endif
 }

@@ -1,4 +1,5 @@
 """Independent RGBA8/16 codec, associated-color filtering and display tests."""
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -13,7 +14,7 @@ import tifffile as tif
 from interpolation_reference import check_samples
 
 folder = Path(tempfile.mkdtemp(prefix="alpha-", dir="build"))
-dll = "managed/EditorTests/bin/Release/net9.0-windows/CurveWarp.EditorTests.dll"
+dll = Path("managed/EditorTests/bin") / os.getenv("CURVE_WARP_OUTPUT", "") / "Release/net9.0-windows/CurveWarp.EditorTests.dll"
 print(folder, flush=True)
 icc = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
 

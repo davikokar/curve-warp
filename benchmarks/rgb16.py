@@ -3,6 +3,7 @@ import struct
 import subprocess
 import tempfile
 import zlib
+import os
 from pathlib import Path
 
 import tifffile
@@ -14,7 +15,7 @@ from interpolation_reference import check_samples
 
 folder = Path(tempfile.mkdtemp(prefix="rgb16-", dir="build"))
 print(folder, flush=True)
-dll = "managed/EditorTests/bin/Release/net9.0-windows/CurveWarp.EditorTests.dll"
+dll = Path("managed/EditorTests/bin") / os.getenv("CURVE_WARP_OUTPUT", "") / "Release/net9.0-windows/CurveWarp.EditorTests.dll"
 profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
 
 

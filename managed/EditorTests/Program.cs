@@ -610,6 +610,11 @@ static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        if (args is ["--photoshop",_,_,"--apply"])
+        {
+            Environment.ExitCode=ApplyTrial.Run(args);
+            return;
+        }
         if (args is ["--capture",var w,var h,var raw])
         {
             CaptureTrial.Run(int.Parse(w),int.Parse(h),raw);

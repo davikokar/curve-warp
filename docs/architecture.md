@@ -1,12 +1,22 @@
 # Curve Warp | Software architecture
 
-Revision 1.0 · 13 December 2026 · Proposed for the two v0.1 prototypes
+Revision 1.1 · 23 December 2026 · Shared architecture for two Windows products
 
 [Product requirements](prd.md) · [Technology choices](tech-stack.md) · [Deformation mathematics](algorithms.md) · [Vocabulary](../glossary.md)
 
 ## 1. Process boundaries
 
-The native x64 filter owns the Photoshop contract. An independent desktop executable owns interaction, computation and rendering. A script or automation adapter prepares document changes such as duplicating a layer. The same editor must launch with a standalone image source.
+Curve Warp Desktop and Curve Warp for Photoshop share one editor executable, the editing model and Curve Warp Engine. The [roadmap](roadmap.md) separates product targets from verified capabilities. [App.OnStartup](../managed/Desktop/App.xaml.cs) selects a workflow for the lifetime of the process.
+
+| Boundary | Curve Warp Desktop | Curve Warp for Photoshop |
+|---|---|---|
+| Entry | Launch the application directly | Native CS6 x64 filter starts a supervised editor with `--photoshop` |
+| Input | Local file snapshot and decoded original | Validated read-only host capture and document profile |
+| Persistence | Desktop owns session files, source matching and export paths | Host owns the document. File commands stay unavailable during a host invocation |
+| Output | Publish a complete new file and retain the session | Return validated pixels through the native filter. Only the filter calls Photoshop |
+| Failure | Preserve prior files and allow retry after recoverable export errors | Reject invalid sessions without falling back to Desktop. Abort transfer and verify host rollback |
+
+Package Desktop with its managed dependencies and documented Windows runtime requirements. It must start offline without a host, plug-in directory, Adobe SDK or development checkout. The add-in supplies its own compatible editor beside the filter. Keep installations independently serviceable. Test upgrades and removal with both installed. Share source and regression fixtures across packages. Use separate package manifests and keep verified backups outside plug-in discovery.
 
 ```mermaid
 flowchart TD
@@ -16,13 +26,14 @@ flowchart TD
   Adapter <-->|"Control pipe"| Bridge["Managed host session"]
   Adapter <-->|"Pixel maps"| Buffers["Input and output buffers"]
   Bridge --> App["Editing session"]
-  File["Standalone file"] --> App
-  UI["WPF and SkiaSharp"] <--> App
-  App --> Store["Sessions and presets"]
+  File["Desktop file adapter"] --> App
+  UI["Shared WPF editor"] <--> App
+  App <--> Store["Desktop session files"]
   App --> Geometry["Curves and constraints"]
   Geometry --> Solver["Sparse solver adapter"]
   Solver --> Valid["Mapping validation"]
   Valid --> Renderer["Tile renderer"]
+  Renderer --> Export["Desktop file export"]
   Buffers <--> Renderer
 ```
 
@@ -83,13 +94,15 @@ Two-point placement is provisional view state. Committing the projection uses th
 
 [M6b.1](m6b1.md) implements the cancellation-only connection trial with a native modal owner, a supervised editor process and a private control pipe. The pixel exchange and Apply phases below remain proposed. The separate PoC A binary still exercises its original tile operations.
 
-[M6b.2](m6b2.md) isolates the host's rollback decision in a native-only diagnostic. The live controls passed. Checkpoint rollback was checked visually and through host state. [M6d.1](m6d1.md) subsequently verified exact samples at all five cancellation and filter error checkpoints for RGB8 and RGB16. Live callback failures and editor output remain unverified.
+[M6b.2](m6b2.md) isolates the host's rollback decision in a native-only diagnostic. The live controls passed. Checkpoint rollback was checked visually and through host state. [M6d.1](m6d1.md) subsequently verified exact samples at all five cancellation and filter error checkpoints for RGB8 and RGB16. Live callback failures remain unverified.
 
 [M6c.1](m6c1.md) implements read-only RGB8 capture through an unnamed mapping and the CW02 control pipe. The editor owns a private immutable source after validation and releases shared storage before preview generation. Host output, identity return and Apply below remain proposed.
 
 [M6c.2](m6c2.md) enables the existing editing session on that capture with the native launch option `--edit`. The control pipe still supports cancellation only. The editor never replaces the source, persists the session or exports captured pixels in this mode.
 
-[M6d.2](m6d2.md) implements a one-shot CW03 diagnostic return for RGB8 using separate capture and output mappings. The native adapter waits for successful editor exit and verifies all pixels before requesting any output planes. Only diagnostic copy and inversion of the original are supported. The following broader design remains proposed for photographic Apply.
+[M6d.2](m6d2.md) implements a one-shot CW03 diagnostic return for RGB8 using separate capture and output mappings. The native adapter waits for successful editor exit and verifies all pixels before requesting any output planes. Both untagged and tagged live RGB8 trials passed for diagnostic copy, inversion, Undo and interrupted transfer.
+
+[M6d.3](m6d3.md) uses CW04 for photographic RGB8 Apply. A session-scoped attempt number identifies the frozen edit. The editor renders the immutable capture through the shared Desktop strip renderer, publishes only complete output and exits. Native validation covers the descriptor and full buffer digest before planar transfer. The single-use writer exits instead of waiting for a consumption acknowledgement. The broader design below describes the proposed reusable protocol.
 
 1. Inspect host mode, depth, selection, layer extent, origin, channels and large-coordinate support. Reject unsupported configurations before starting. Initially exercise an unselected opaque raster layer. Test masks and transparency separately.
 2. Create session-unique, user-restricted pipe and memory mappings. Copy requested input tiles into a stable read-only editor view. Retain host pointers only within their documented lifetime.
@@ -220,10 +233,12 @@ Save flushes a new sibling temporary file, reads it back and rebuilds the correc
 |---|---|
 | Host discovery | CS6 lists the x64 filter and reports correct dimensions and depth |
 | Round trip | Identity byte comparison, inversion, Undo and Cancel on disposable 8/16-bit documents |
-| Standalone | Two constrained features and one protected curve work without Photoshop |
+| Desktop | Start the packaged application without Photoshop or SDK. Edit two features and protect a third, save, reopen, cancel export and retry (AC-026/027) |
+| Cross-product parity | Compare equivalent mapping, original samples, sampling settings and profile on a lossless export and CS6 output (AC-028) |
+| Coexistence | Install, upgrade and remove Desktop while preserving add-in operation and user work (AC-030) |
 | IPC | Kill editor during editing and while producing output. Host remains usable with original content |
 | Automation | Apply retains one corrected copy. Cancel restores layer stack, selection and active layer. Record history behavior |
 | Large image | Verify 45 MP and width above 32,767, including row strides and offsets |
 | Fidelity | Compare rendered tiles at seams, boundaries, transparent edges and protected regions |
 
-The [PoC A log](poc-a.md) records CS6 discovery, metadata, exact identity, inversion, immediate Undo and pre-transfer Cancel on two flat RGB8/16 fixtures. Rollback during transfer and the remaining integration trials are pending.
+The [PoC A log](poc-a.md) records CS6 discovery, metadata, exact identity, inversion, immediate Undo and pre-transfer Cancel on two flat RGB8/16 fixtures. See [M6d.1](m6d1.md) and [M6d.2](m6d2.md) for diagnostic rollback evidence. Live photographic Apply and independent packaged Desktop acceptance remain open.

@@ -6,13 +6,17 @@ Use these terms in the [PRD](docs/prd.md), user interface, code and tests. A can
 
 | Term | Meaning |
 |---|---|
-| Curve Warp | Photoshop CS6 add-in and independent editing engine for interactive photographic correction. |
+| Curve Warp | Product family for interactive photographic correction, comprising Curve Warp Desktop and Curve Warp for Photoshop. |
+| Curve Warp Desktop | Independent Windows application for opening photographs, editing corrections, saving sessions and exporting files without Photoshop. |
+| Curve Warp for Photoshop | Photoshop CS6 x64 add-in that opens the shared editor on a host capture and returns the result through the native filter. |
+| Curve Warp Engine | Internal component shared by both products for geometry, deformation, validation and image sampling. It runs independently of the interface and host. |
+| Shared Editor | The interface and editing behavior common to both products. Available file and host commands depend on how the editor was launched. |
 | Photographic Correction | Adjust unwanted geometry while preserving the natural appearance of the photograph. |
 | Image Feature | Recognizable edge or contour, such as a horizon, roofline, arch or window frame. |
 | Geometric Distortion | Unwanted deviation from the intended geometry of a feature. |
 | Image Warping | Spatial transformation of photographic content. |
 | Output Strip | A full-width group of destination rows rendered together from the immutable source. The same storage can be reused for the next rows. |
-| Source Profile | Embedded ICC description of the photograph’s encoded colors. For untagged files the standalone display assumes sRGB. |
+| Source Profile | Embedded ICC description of the photograph’s encoded colors. For untagged input the editor assumes sRGB for display. This assumption does not embed a profile. |
 | Monitor Profile | ICC description assigned to the Windows display containing most of the editor. |
 | Display Transform | Mapping of source RGB values to the monitor’s RGB values for viewing. Alpha and saved samples stay independent of this mapping. |
 | Feature-Based Warping | Deformation driven by recognizable image features. |
@@ -138,7 +142,7 @@ Use these terms in the [PRD](docs/prd.md), user interface, code and tests. A can
 | Bit Depth | Bits representing a channel sample. |
 | Preview / Full Resolution | Interactive display dimensions / original image dimensions. |
 | Host Application | Adobe Photoshop CS6. |
-| Host Session | One invocation of the native filter and its dedicated editor process. The M6b.1 connection test exchanges metadata and can only cancel. |
+| Host Session | One invocation of the native Photoshop filter and its dedicated editor process. |
 | RGB8 Capture | A full-resolution, top-down snapshot of Photoshop RGB8 input and its available document profile. The editor uses the same source for preview reduction and inspection. |
 | Add-in | Overall integration product. The filter is one component. |
 | PiPL | Plug-in Property List, the resource describing a filter and its entry point to Photoshop. |
@@ -147,11 +151,13 @@ Use these terms in the [PRD](docs/prd.md), user interface, code and tests. A can
 | Active Layer | Currently selected layer targeted for processing. |
 | Viewport | Visible part of the canvas. |
 | Overlay | Display-only graphics excluded from output. |
-| Editing Session | State between opening and applying or cancelling, optionally saved for resumption. |
+| Editing Session | Working state of one photograph. Desktop can save it for resumption and export multiple results from it. A host session ends on Apply or Cancel. |
 | Editing History | Reversible sequence of completed editing operations within one session. A completed drag contributes at most one operation. |
 | Session Checkpoint | In-memory snapshot of accepted geometry, correspondence and mapping used to restore an editing state. |
 | Correction Preset | Reusable correction configuration for another image. |
-| Apply / Cancel | Commit a validated result / exit without document changes. |
+| Full-resolution Export | Desktop writes a validated correction at original dimensions to a new image file. Saving a session preserves editable work separately. |
+| Apply | Return the validated correction to Photoshop as one undoable operation. The older Desktop command Apply preview saves only a preview. |
+| Cancel | Stop the active operation without publishing partial output. Cancelling Desktop export retains the session. Cancelling a host session leaves the Photoshop document unchanged. |
 
 ## Candidate techniques
 

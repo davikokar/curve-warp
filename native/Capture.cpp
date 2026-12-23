@@ -62,13 +62,13 @@ static int16 tiles(FilterRecord& r, BYTE* dst, int width, int height)
     return r.abortProc && r.abortProc() ? userCanceledErr : noErr;
 }
 
-static bool checksum(BYTE* data, DWORD size, BYTE* digest)
+bool captureDigest(const BYTE* data, DWORD size, BYTE* digest)
 {
     BCRYPT_ALG_HANDLE algorithm = NULL;
     BCRYPT_HASH_HANDLE hash = NULL;
     bool ok = BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, NULL, 0) >= 0 &&
         BCryptCreateHash(algorithm, &hash, NULL, 0, NULL, 0, 0) >= 0 &&
-        BCryptHashData(hash, data, size, 0) >= 0 && BCryptFinishHash(hash, digest, 32, 0) >= 0;
+        BCryptHashData(hash, const_cast<BYTE*>(data), size, 0) >= 0 && BCryptFinishHash(hash, digest, 32, 0) >= 0;
     if (hash) BCryptDestroyHash(hash);
     if (algorithm) BCryptCloseAlgorithmProvider(algorithm, 0);
     return ok;
@@ -120,7 +120,7 @@ int16 Capture::read(FilterRecord& r, const wchar_t*& reason)
         result = tiles(r, view, width, height);
         const VRect empty = {};
         r.bigDocumentData->inRect32 = empty;
-        if (!result && !checksum(view, size, info.digest))
+        if (!result && !captureDigest(view, size, info.digest))
         {
             reason = L"Cannot verify the captured RGB8 data.";
             result = filterBadParameters;
@@ -134,7 +134,7 @@ bool Capture::send(HANDLE process, HANDLE pipe)
 {
     if (!DuplicateHandle(GetCurrentProcess(), mapping, process, &info.view,
                          FILE_MAP_READ, FALSE, 0)) return false;
-#ifndef RGB_OUTPUT
+#if !defined(RGB_OUTPUT) || defined(RGB_APPLY)
     release();
 #endif
     DWORD sent;

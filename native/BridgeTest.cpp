@@ -5,7 +5,7 @@
 #include <stdio.h>
 
 typedef void (*Entry)(int16, FilterRecordPtr, intptr_t*, int16*);
-enum Trial { CloseEditor, EscapeKey, EnterKey, NativeCancel, HostAbort, CopyOutput, InvertOutput, CancelOutput, ErrorOutput, Crash, Missing, Wrong, Disconnect, Timeout, Invalid, Truncated, Corrupt, LateCrash };
+enum Trial { CloseEditor, EscapeKey, EnterKey, NativeCancel, HostAbort, CopyOutput, InvertOutput, CancelOutput, ErrorOutput, PhotoApply, Crash, Missing, Wrong, Disconnect, Timeout, Invalid, Truncated, Corrupt, LateCrash, LateCancel };
 static Trial trial;
 static HWND host, owner;
 static HANDLE child;
@@ -29,7 +29,9 @@ static BOOL CALLBACK findEditor(HWND w, LPARAM)
     if (!wcsstr(title, L"Curve Warp")) return TRUE;
 #ifdef RGB_CAPTURE
     wchar_t expected[80];
-#ifdef RGB_EDIT
+#ifdef RGB_APPLY
+    swprintf_s(expected, L"%d \xD7 %d px \xB7 RGB8 \xB7 M6d.3", width, height);
+#elif defined(RGB_EDIT)
     swprintf_s(expected, L"%d \xD7 %d px \xB7 RGB8 preview only", width, height);
 #else
     swprintf_s(expected, L"%d \xD7 %d px \xB7 RGB8 inspection", width, height);
@@ -67,6 +69,7 @@ static BOOL CALLBACK findEditor(HWND w, LPARAM)
         assert(worker);
         break;
 #endif
+    case PhotoApply: break;
     case Crash: assert(TerminateProcess(child, 77)); break;
     default: assert(trial == HostAbort);
     }
@@ -99,11 +102,16 @@ static BOOL CALLBACK inspect(HWND w, LPARAM)
     if (!wcsncmp(text, L"Opening", 7)) return FALSE;
     if (!wcsncmp(text, L"Editor connected", 16))
     {
+        if (trial==LateCancel && !acted && GetTickCount()-start>1200)
+        {
+            acted=true;
+            PostMessageW(w,WM_COMMAND,IDCANCEL,0);
+        }
         if (!acted && trial < Missing) EnumWindows(findEditor, 0);
         return FALSE;
     }
     wprintf(L"Diagnostic: %s\n", text);
-    assert((trial == Invalid && wcsstr(text,L"Invalid diagnostic")) ||
+    assert((trial == Invalid && wcsstr(text,L"Invalid ")) ||
            (trial == LateCrash && wcsstr(text,L"unexpectedly")) ||
            (trial == Truncated && wcsstr(text,L"connection lost")) ||
            (trial == Crash && wcsstr(text, L"connection lost")) ||
@@ -118,7 +126,7 @@ static BOOL CALLBACK inspect(HWND w, LPARAM)
 
 static void CALLBACK tick(HWND, UINT, UINT_PTR, DWORD)
 {
-    if (GetTickCount() - start > 40000) { printf("FAIL: dialog timeout, acted %d, trial %d\n", int(acted), int(trial)); ExitProcess(2); }
+    if (GetTickCount() - start > (trial==PhotoApply ? 150000u : 40000u)) { printf("FAIL: dialog timeout, acted %d, trial %d\n", int(acted), int(trial)); ExitProcess(2); }
     EnumThreadWindows(GetCurrentThreadId(), inspect, 0);
 }
 
@@ -167,6 +175,14 @@ static void run(Entry entry, Trial which)
     KillTimer(NULL, timer);
     int16 expected = userCanceledErr;
 #ifdef RGB_OUTPUT
+#ifdef RGB_APPLY
+    if (trial==PhotoApply)
+    {
+        assert(writes==expectedRequests());
+        verifyPlane();
+        expected = noErr;
+    }
+#else
     if (worker)
     {
         assert(WaitForSingleObject(worker,3000)==WAIT_OBJECT_0);
@@ -177,6 +193,7 @@ static void run(Entry entry, Trial which)
         assert(writes==(interrupted ? (expectedRequests()/3+1)/2*3 : expectedRequests()));
         expected = interrupted ? (trial==CancelOutput ? userCanceledErr : filterBadParameters) : noErr;
     }
+#endif
     else assert(!writes);
     if (trial==Corrupt) expected = filterBadParameters;
 #endif
@@ -187,7 +204,8 @@ static void run(Entry entry, Trial which)
 #else
     assert(!memcmp(&r, &original, sizeof(r)) && !memcmp(&bounds, &big, sizeof(big)));
 #endif
-    assert(diagnostic == (trial >= Crash && trial != Corrupt));
+    if (trial==LateCancel) assert(acted);
+    assert(diagnostic == (trial >= Crash && trial != Corrupt && trial != LateCancel));
     if (trial < Missing)
     {
         assert(acted && WaitForSingleObject(child, 3000) == WAIT_OBJECT_0);
@@ -231,10 +249,30 @@ static int fake(const wchar_t* id)
         if (!wcscmp(fault,L"stride")) ++target.stride;
         if (!wcscmp(fault,L"length")) --target.length;
         if (!wcscmp(fault,L"width")) ++target.width;
+#ifdef RGB_APPLY
+        BYTE response[1+sizeof(Target)+32] = { 'P' };
+        if (!wcscmp(fault,L"latecancel") || !wcscmp(fault,L"latecrash") || !wcscmp(fault,L"corrupt"))
+        {
+            BYTE* pixels = static_cast<BYTE*>(MapViewOfFile(target.childView,FILE_MAP_WRITE,0,0,target.length));
+            assert(pixels);
+            memset(pixels,123,target.length);
+            assert(captureDigest(pixels,target.length,response+1+sizeof(Target)));
+            if (!wcscmp(fault,L"corrupt")) pixels[target.length-1]^=1;
+            UnmapViewOfFile(pixels);
+        }
+        if (wcscmp(fault,L"nobegin")) assert(WriteFile(pipe,"B",1,&count,NULL));
+        if (!wcscmp(fault,L"stale")) assert(WriteFile(pipe,"B",1,&count,NULL));
+#else
         BYTE response[1+sizeof(Target)] = { 1 };
+#endif
         memcpy(response+1,&target,sizeof(target));
         assert(WriteFile(pipe,response,!wcscmp(fault,L"truncated") ? 8 : sizeof(response),&count,NULL));
         if (!wcscmp(fault,L"latecrash")) return 77;
+        if (!wcscmp(fault,L"latecancel"))
+        {
+            char command;
+            assert(ReadFile(pipe,&command,1,&count,NULL) && count==1 && command=='X');
+        }
     }
 #endif
     CloseHandle(pipe);
@@ -245,7 +283,7 @@ static int fake(const wchar_t* id)
 
 int wmain(int argc, wchar_t** argv)
 {
-    if ((argc == 4 || (argc == 5 && (!wcscmp(argv[4], L"--edit") || !wcscmp(argv[4], L"--output")))) &&
+    if ((argc == 4 || (argc == 5 && (!wcscmp(argv[4], L"--edit") || !wcscmp(argv[4], L"--output") || !wcscmp(argv[4], L"--apply")))) &&
         !wcscmp(argv[1], L"--photoshop")) return fake(argv[2]);
     setvbuf(stdout, NULL, _IONBF, 0);
     HMODULE module = LoadLibraryW(L".\\CurveWarp.8bf");
@@ -260,12 +298,29 @@ int wmain(int argc, wchar_t** argv)
     entry(filterSelectorStart, &empty, NULL, &result);
     assert(result == paramErr);
 #ifdef RGB_CAPTURE
+#ifdef RGB_APPLY
+    if (argc == 5 && !wcscmp(argv[1], L"--apply-photo"))
+    {
+        readPhoto(argv);
+        returned = static_cast<BYTE*>(malloc(width*height*3));
+        assert(returned);
+        run(entry,PhotoApply);
+        HANDLE file = CreateFileW(L"returned.rgb",GENERIC_WRITE,0,NULL,CREATE_NEW,0,NULL);
+        assert(file!=INVALID_HANDLE_VALUE);
+        DWORD written, bytes = width*height*3;
+        assert(WriteFile(file,returned,bytes,&written,NULL) && written==bytes);
+        CloseHandle(file);
+        free(returned);
+        free(photo);
+        return 0;
+    }
+#endif
     if (argc == 5 && !wcscmp(argv[1], L"--photo"))
     {
         readPhoto(argv);
         captureTests(entry);
         run(entry, EscapeKey);
-#ifdef RGB_OUTPUT
+#if defined(RGB_OUTPUT) && !defined(RGB_APPLY)
         run(entry, InvertOutput);
 #endif
         free(photo);
@@ -282,6 +337,7 @@ int wmain(int argc, wchar_t** argv)
         else if (!wcscmp(argv[1], L"timeout")) run(entry, Timeout);
 #ifdef RGB_OUTPUT
         else if (!wcscmp(argv[1],L"corrupt")) run(entry,Corrupt);
+        else if (!wcscmp(argv[1],L"latecancel")) run(entry,LateCancel);
         else if (!wcscmp(argv[1],L"latecrash")) run(entry,LateCrash);
         else if (!wcscmp(argv[1],L"truncated")) run(entry,Truncated);
         else run(entry,Invalid);
@@ -293,10 +349,12 @@ int wmain(int argc, wchar_t** argv)
     {
 #ifdef RGB_OUTPUT
         outputFailures();
+#ifndef RGB_APPLY
         run(entry, CopyOutput);
         run(entry, InvertOutput);
         run(entry, CancelOutput);
         run(entry, ErrorOutput);
+#endif
 #endif
         run(entry, CloseEditor);
         run(entry, EscapeKey);

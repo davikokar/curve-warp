@@ -17,14 +17,8 @@ bool Output::send(HANDLE process, HANDLE pipe, const CaptureInfo& info, int widt
 }
 
 // Runs on the Photoshop selector thread, only after the writer exits successfully.
-static int16 transfer(FilterRecord& r, const Target& t, const BYTE* original,
-                      const BYTE* pixels, BYTE mode, bool& interrupted)
+static int16 transfer(FilterRecord& r, const Target& t, const BYTE* pixels, BYTE mode=1, bool* interrupted=NULL)
 {
-    for (DWORD i = 0; i < t.length; ++i)
-    {
-        if (!(i % 1048576) && r.abortProc && r.abortProc()) return userCanceledErr;
-        if (pixels[i] != (mode == 1 ? original[i] : 255 - original[i])) return filterBadParameters;
-    }
     const int width = t.width, height = t.height;
     const int total = ((width + 255)/256) * ((height + 255)/256);
     int done = 0;
@@ -55,9 +49,9 @@ static int16 transfer(FilterRecord& r, const Target& t, const BYTE* original,
                 }
             }
             ++done;
-            if (mode >= 3 && done == (total+1)/2)
+            if (interrupted && mode >= 3 && done == (total+1)/2)
             {
-                interrupted = true;
+                *interrupted = true;
                 return mode == 3 ? userCanceledErr : filterBadParameters;
             }
             if (r.progressProc) r.progressProc(done, total);
@@ -67,15 +61,40 @@ static int16 transfer(FilterRecord& r, const Target& t, const BYTE* original,
 
 int16 Output::publish(FilterRecord& r, HANDLE input, BYTE mode)
 {
-    if (!canTransfer(r) || r.depth != 8 || mode < 1 || mode > 4 ||
+#ifdef RGB_APPLY
+    UNREFERENCED_PARAMETER(input);
+    if (mode != 'P') return filterBadParameters;
+#else
+    if (mode < 1 || mode > 4) return filterBadParameters;
+#endif
+    if (!canTransfer(r) || r.depth != 8 ||
         r.bigDocumentData->imageSize32.h != int(target.width) ||
         r.bigDocumentData->imageSize32.v != int(target.height)) return filterBadParameters;
-    const BYTE* src = static_cast<const BYTE*>(MapViewOfFile(input, FILE_MAP_READ, 0, 0, target.length));
     const BYTE* dst = static_cast<const BYTE*>(MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, target.length));
-    int16 result = src && dst ? transfer(r, target, src, dst, mode, interrupted) : memFullErr;
+    if (!dst) return memFullErr;
+    int16 result = filterBadParameters;
+#ifdef RGB_APPLY
+    BYTE actual[32];
+    if (r.abortProc && r.abortProc()) result = userCanceledErr;
+    else if (captureDigest(dst,target.length,actual) && !memcmp(actual,digest,sizeof(actual)))
+        result = transfer(r,target,dst);
+#else
+    const BYTE* src = static_cast<const BYTE*>(MapViewOfFile(input, FILE_MAP_READ, 0, 0, target.length));
+    if (!src) result = memFullErr;
+    else
+    {
+        DWORD i = 0;
+        for (; i < target.length; ++i)
+        {
+            if (!(i % 1048576) && r.abortProc && r.abortProc()) { result = userCanceledErr; break; }
+            if (dst[i] != (mode == 1 ? src[i] : 255 - src[i])) break;
+        }
+        if (i == target.length) result = transfer(r,target,dst,mode,&interrupted);
+        UnmapViewOfFile(src);
+    }
+#endif
     const VRect empty = {};
     r.bigDocumentData->outRect32 = empty;
-    if (src) UnmapViewOfFile(src);
-    if (dst) UnmapViewOfFile(dst);
+    UnmapViewOfFile(dst);
     return result;
 }

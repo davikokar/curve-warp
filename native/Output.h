@@ -1,7 +1,7 @@
 #pragma once
 #include "Capture.h"
 
-// CW03. One immutable diagnostic revision per invocation, packed RGB8 only.
+// CW03 uses revision 1. CW04 numbers frozen Apply attempts within one session.
 struct Target
 {
     GUID session;
@@ -14,7 +14,11 @@ struct Output
 {
     Target target;
     HANDLE mapping;
+#ifdef RGB_APPLY
+    BYTE digest[32];
+#else
     bool interrupted;
+#endif
     ~Output() { if (mapping) CloseHandle(mapping); }
     bool send(HANDLE process, HANDLE pipe, const CaptureInfo& info, int width, int height);
     int16 publish(FilterRecord& r, HANDLE input, BYTE mode);

@@ -115,6 +115,44 @@ internal static class CaptureTrial
         Console.WriteLine($"PASS capture, ICC, identity, four inspection crops and source reuse. Test peak {Process.GetCurrentProcess().PeakWorkingSet64/1048576.0:F1} MiB");
     }
 
+    private static void RenderFailures(RgbCapture capture,CurveWarp.Editing.Session state)
+    {
+        var photo=capture.Photo;
+        using var output=MemoryMappedFile.CreateNew(null,capture.Pixels.Length);
+        byte[] target=new byte[48];
+        BitConverter.GetBytes(output.SafeMemoryMappedFileHandle.DangerousGetHandle().ToInt64()).CopyTo(target,16);
+        int[] fields=[photo.Width,photo.Height,photo.Width*3,capture.Pixels.Length,1,24];
+        Buffer.BlockCopy(fields,0,target,24,24);
+        byte[] Render(long memory,Action<int> progress,CancellationToken token=default) =>
+            HostRender.Write(capture,state,target,CurveWarp.Imaging.Interpolation.Mitchell,true,memory,progress,token);
+
+        try { Render(0,_=>{}); throw new Exception("Memory preflight bypassed"); }
+        catch (IOException) {}
+        target[36]^=1;
+        try { Render(long.MaxValue,_=>{}); throw new Exception("Wrong output size accepted"); }
+        catch (InvalidDataException) {}
+        target[36]^=1;
+        using var stop=new CancellationTokenSource();
+        int last=0;
+        try
+        {
+            Render(long.MaxValue,p=>{ last=p; stop.Cancel(); },stop.Token);
+            throw new Exception("Partial render returned");
+        }
+        catch (OperationCanceledException) { Check(last is >0 and <100,"Must cancel mid-strip sequence"); }
+        var packet=Render(PhotoExport.Available(),p=>last=p);
+        using var stream=output.CreateViewStream(0,capture.Pixels.Length,MemoryMappedFileAccess.Read);
+        Check(last==100 && packet[0]=='P' && target.AsSpan().SequenceEqual(packet.AsSpan(1,48)) &&
+              SHA256.HashData(stream).AsSpan().SequenceEqual(packet.AsSpan(49)),"Render completion");
+        stream.Position=0;
+        byte[] actual=new byte[capture.Pixels.Length];
+        stream.ReadExactly(actual);
+        var expected=CurveWarp.Imaging.FinalRenderer.Render(state.Map,capture.Pixels,
+            method:CurveWarp.Imaging.Interpolation.Mitchell);
+        Check(expected.SequenceEqual(actual),"Strip boundaries differ from the full frame");
+        Console.WriteLine("PASS low memory, bad target, partial cancellation, retry, digest and full-frame parity.");
+    }
+
     private static void EditPreview(RgbCapture capture)
     {
         var window=new Editor(capture,edit:true);
@@ -171,6 +209,7 @@ internal static class CaptureTrial
         Check(ReferenceEquals(window.InspectionPixels,capture.Pixels) &&
               canvas.Detail is { Baseline:not null } detail && detail.Corrected!=detail.Original,
               "Edited inspection must use the original capture");
+        RenderFailures(capture,moved);
         Press(window.ResetAll);
         Check(canvas.State!.Map.Identity && window.ViewShortcut(Key.P,ModifierKeys.Control),"Reset and draw");
         window.AddAnchor(new(150,700));

@@ -1,11 +1,12 @@
 # Curve Warp | Agent instructions
 
-Project `photoshop-cs6-addin` provides interactive curve-based photographic correction for Adobe Photoshop CS6 x64. Write code, tests, documentation and interface text in English.
+Curve Warp supports two products from one codebase. Curve Warp Desktop is an independent Windows application. Curve Warp for Photoshop is the Adobe Photoshop CS6 x64 add-in. Both use the same editor and Curve Warp Engine. Write code, tests, documentation and interface text in English.
 
 ## Read by task
 
 - [Glossary](glossary.md) for shared domain language. Add significant new concepts here.
 - [Product requirements](docs/prd.md) for behavior, requirement IDs, scope, acceptance and releases.
+- [Roadmap](docs/roadmap.md) for product scope, milestone order and outstanding release evidence.
 - [Technology stack](docs/tech-stack.md) before changing dependencies, build settings or host integration.
 - [Architecture](docs/architecture.md) before changing module boundaries, session state or IPC.
 - [Algorithms](docs/algorithms.md) for geometry, solvers, validation, resampling and benchmarks.
@@ -15,10 +16,11 @@ Load additional design, testing, conventions and decision records when relevant 
 ## Product invariants
 
 1. Draw and refine an unbound curve without deforming the image. Bind with no visible change. Preserve source geometry except through Edit Source.
-2. Reshape or straighten the target. Solve compatible enabled constraints together. Preserve protected geometry and detect conflicts and foldovers before Apply.
+2. Reshape or straighten the target. Solve compatible enabled constraints together. Preserve protected geometry and detect conflicts and foldovers before full-resolution export or Apply.
 3. Preview and render from the immutable original. Perform a single final resampling. Preserve identity, unchanged pixels, supported depth, alpha and color profiles.
-4. Cancel and failures must leave Photoshop content intact. Test with disposable copies only.
+4. Preserve source files, previous exports and Photoshop documents on cancellation or failure. Keep Desktop edits available after cancelled export. Test with disposable copies only.
 5. Keep the engine usable without Photoshop or WPF. Verify CS6 APIs on the target host. Treat untested architecture and performance choices as provisional.
+6. Keep Desktop usable without Photoshop, its plug-ins or the Adobe SDK. Keep host callbacks and document changes in the Photoshop adapter. Share correction behavior across products.
 
 ## Development workflow
 
@@ -26,7 +28,7 @@ Load additional design, testing, conventions and decision records when relevant 
 - Make ordinary implementation decisions autonomously. Record assumptions and unresolved compatibility questions.
 - Separate geometry, numerical providers, image sampling, editing state and host operations. Specify coordinates, units, tolerances, ownership and cancellation semantics.
 - Prefer small testable components. Avoid speculative abstractions, unnecessary dependencies and unrelated refactoring.
-- Trace behavioral changes to stable PRD IDs. Update tests and documentation together. Report verification and limitations.
+- Trace behavioral changes to stable PRD IDs. Update tests and documentation together. Identify the affected products. For shared changes, test both workflows and compare matched lossless output where supported. Report Desktop, simulated-host and live CS6 evidence separately, including gaps.
 - When parallel work is authorized, use independent ownership and isolated worktrees where appropriate.
 - Keep secrets, SDKs, original photos, temporary buffers and private test content out of version control. Respect third-party licensing. Do not install software, modify Photoshop, discard changes, commit or push without authorization.
 
@@ -51,6 +53,8 @@ Run `python benchmarks/reference_solver.py` from the root with NumPy and SciPy f
 Run `native\build.cmd test` from the root on the [verified PoC A setup](docs/poc-a.md). It builds the x64 filter and tests it outside Photoshop.
 
 Run `native\build.cmd M6b2 test` and `python benchmarks/rollback.py` on an interactive Windows desktop for the [M6b.2 diagnostic](docs/m6b2.md). Only an authorized CS6 trial can establish rollback. Use disposable fixtures exclusively.
+
+For [M6d.3](docs/m6d3.md), substitute M6d3 in the M6c.2 build and test commands. Run `python benchmarks/apply.py --large` for simulated Apply versus lossless Desktop output. Run the Desktop depth, transparency, anti-alias and large-image suites with `CURVE_WARP_OUTPUT=M6d3`. Preserve the verified M6d.2 backup. Test live Apply on disposable copies only.
 
 For [M6d.2](docs/m6d2.md), use the M6c.2 commands below with M6d2 throughout. The simulated host exercises real WPF output controls and injected faults. Live diagnostic buttons write pixels. Keep M6c.2 and M6d.1 backups outside plug-in discovery.
 

@@ -1,6 +1,7 @@
 """Flattened RGB16 TIFF integration, cross-format and independent sample checks."""
 import subprocess
 import tempfile
+import os
 from pathlib import Path
 
 import cv2
@@ -12,7 +13,7 @@ from interpolation_reference import check_samples
 
 folder = Path(tempfile.mkdtemp(prefix="tiff16-", dir="build"))
 print(folder, flush=True)
-dll = "managed/EditorTests/bin/Release/net9.0-windows/CurveWarp.EditorTests.dll"
+dll = Path("managed/EditorTests/bin") / os.getenv("CURVE_WARP_OUTPUT", "") / "Release/net9.0-windows/CurveWarp.EditorTests.dll"
 icc = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
 ramp = np.arange(257*257*3, dtype=np.uint16).reshape(257, 257, 3)
 

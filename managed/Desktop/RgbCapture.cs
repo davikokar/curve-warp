@@ -14,9 +14,9 @@ internal sealed class RgbCapture
     internal byte[] Profile { get; }
 
     [DllImport("kernel32.dll",SetLastError=true)]
-    private static extern nint MapViewOfFile(SafeFileHandle mapping,uint access,uint high,uint low,nuint bytes);
+    internal static extern nint MapViewOfFile(SafeFileHandle mapping,uint access,uint high,uint low,nuint bytes);
     [DllImport("kernel32.dll")]
-    private static extern bool UnmapViewOfFile(nint address);
+    internal static extern bool UnmapViewOfFile(nint address);
 
     internal static RgbCapture Read(int width,int height,byte[] header,CancellationToken token)
     {

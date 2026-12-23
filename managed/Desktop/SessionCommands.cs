@@ -31,6 +31,7 @@ public partial class Editor
         ClosePhoto.IsEnabled=idle && State!=null;
         bool settled=ClosePhoto.IsEnabled && Canvas.Draft==null && Canvas.First==null &&
             Canvas.References==null && !Canvas.Invalid;
+        HostApply.IsEnabled=settled && CanApply;
         ResetAll.IsEnabled=settled && State!.Features.Length>0;
         FullExport.IsEnabled=ApplyPreview.IsEnabled=settled;
         FullExport.ToolTip=State==null ? "Export a new full-resolution PNG or JPEG"
@@ -52,6 +53,7 @@ public partial class Editor
 
     private void RadiusChanged(object sender,RoutedEventArgs e)
     {
+        if (applyPipe!=null) HostApply.IsEnabled=CanApply;
         Radius.Foreground=Radius.Text==CurrentRadius ? Brushes.White : Brushes.Gold;
     }
 

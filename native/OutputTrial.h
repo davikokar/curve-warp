@@ -53,6 +53,9 @@ static DWORD WINAPI operate(void* window)
     return 0;
 }
 
+#ifdef RGB_APPLY
+static BYTE* returned;
+#endif
 static HANDLE worker;
 static int writes, badOutput;
 static bool checkpointSeen;
@@ -66,6 +69,13 @@ static void verifyPlane()
     {
         for (int x=last.left; x<last.right; ++x)
         {
+#ifdef RGB_APPLY
+            if (trial==PhotoApply)
+            {
+                returned[(y*width+x)*3+plane]=tile[(y-last.top)*259+x-last.left];
+                continue;
+            }
+#endif
             BYTE v = sample(x,y,plane);
             assert(tile[(y-last.top)*259+x-last.left]==(trial==CopyOutput ? v : 255-v));
         }
@@ -129,7 +139,12 @@ static void outputFailures()
         r.advanceState = outputAdvance;
         r.abortProc = outputAbort;
         r.progressProc = outputProgress;
+#ifdef RGB_APPLY
+        memcpy(out.digest,input.info.digest,sizeof(out.digest));
+        int16 result = out.publish(r,NULL,'P');
+#else
         int16 result = out.publish(r,input.mapping,1);
+#endif
         assert(result==(badOutput==1 ? memFullErr : badOutput==6 ? userCanceledErr : filterBadParameters));
         assert(writes==(badOutput==6 ? 4 : 5) && !big.outRect32.right);
     }

@@ -17,6 +17,7 @@ public partial class Editor
 {
     private async void ExportFull(object sender,RoutedEventArgs e)
     {
+        if (capture!=null) return;
         if (Radius.Text!=CurrentRadius)
         {
             Refresh("Set the edited radius or press Esc in the radius box before export.",true);

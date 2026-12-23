@@ -1,4 +1,4 @@
-"""Exercise the M6b.2 filter on local photo samples or verify later CS6 TIFF exports."""
+"""Exercise a rollback diagnostic on local photo samples or verify CS6 TIFF exports."""
 import argparse
 from pathlib import Path
 import subprocess
@@ -11,11 +11,11 @@ SIZES = {8: (641, 479), 16: (803, 521)}
 POINTS = ("first", "25", "50", "95", "final")
 
 
-def photographic_trial():
+def photographic_trial(milestone):
     from PIL import Image
     from skimage import data_dir
 
-    build = Path("build/M6b2/x64").resolve()
+    build = (Path("build") / milestone / "x64").resolve()
     with tempfile.TemporaryDirectory(dir=build.parent) as temp:
         paths = []
         with Image.open(Path(data_dir) / "astronaut.png") as source:
@@ -64,9 +64,10 @@ def verify_exports(folder):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--build", choices=("M6b2", "M6d1"), default="M6b2")
     parser.add_argument("--exports", type=Path, help="Read an existing folder of CS6 rollback exports")
     args = parser.parse_args()
     if args.exports is None:
-        photographic_trial()
+        photographic_trial(args.build)
     else:
         verify_exports(args.exports)

@@ -32,6 +32,8 @@ Load additional design, testing, conventions and decision records when relevant 
 
 ## Commands and evidence
 
+See [Windows setup](docs/setup.md) for a fresh checkout, isolated Python dependencies, both Release builds and optional ICC test profile overrides.
+
 Run `python benchmarks/editor_trial.py` after the Release build for the [standalone editor](docs/editor.md), including WPF command, preview revision, geometry and photographic checks.
 
 Run `python benchmarks/rgb16.py` after the Release build for [RGB16 PNG](docs/editor.md) readback, numerical probes, inspection, session and large-image checks. OpenCV is a local test dependency only.
@@ -50,7 +52,11 @@ Run `native\build.cmd test` from the root on the [verified PoC A setup](docs/poc
 
 Run `native\build.cmd M6b2 test` and `python benchmarks/rollback.py` on an interactive Windows desktop for the [M6b.2 diagnostic](docs/m6b2.md). Only an authorized CS6 trial can establish rollback. Use disposable fixtures exclusively.
 
-For [M6c.1](docs/m6c1.md), build with `-p:BaseOutputPath=bin/M6c1/`, run `native\build.cmd M6c1 test` and `python benchmarks/capture.py`. Set `CURVE_WARP_BRIDGE=M6c1` for bridge.py and `CURVE_WARP_OUTPUT=M6c1` for editor_trial.py, color_management.py and full_resolution.py.
+For [M6d.2](docs/m6d2.md), use the M6c.2 commands below with M6d2 throughout. The simulated host exercises real WPF output controls and injected faults. Live diagnostic buttons write pixels. Keep M6c.2 and M6d.1 backups outside plug-in discovery.
+
+For [M6d.1](docs/m6d1.md), run `native\build.cmd M6d1 test` and `python benchmarks/rollback.py --build M6d1`. The diagnostic writes pixels. Keep M6c.2 backed up outside plug-in discovery. Verify the complete live export set with `python benchmarks/rollback.py --exports build/M6d1/Live/Exports`.
+
+For [M6c.2 preview editing](docs/m6c2.md), build with `-p:BaseOutputPath=bin/M6c2/` and run `native\build.cmd M6c2 test`. Set `CURVE_WARP_BRIDGE=M6c2` for capture.py and bridge.py and `CURVE_WARP_OUTPUT=M6c2` for editor_trial.py, color_management.py and full_resolution.py. Substitute M6c1 throughout for [M6c.1 inspection](docs/m6c1.md).
 
 For [M6b.1](docs/m6b1.md), build the solution with `-p:BaseOutputPath=bin/M6b1/`, then run `native\build.cmd M6b1 test` and `python benchmarks/bridge.py` on an interactive Windows desktop. Set `CURVE_WARP_OUTPUT=M6b1` for the isolated editor trial. These tests use a simulated host.
 

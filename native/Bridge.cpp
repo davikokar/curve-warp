@@ -4,6 +4,9 @@
 #ifdef RGB_CAPTURE
 #include "Capture.h"
 #endif
+#ifdef RGB_OUTPUT
+#include "Output.h"
+#endif
 #include <objbase.h>
 #include <sddl.h>
 #include <stdio.h>
@@ -56,7 +59,13 @@ struct Bridge
     DWORD child;
     ULONGLONG started, stopping;
     bool connected, ready, failed, polling;
+#ifdef RGB_OUTPUT
+    Output output;
+    char reply[6 + sizeof(Target)];
+    ULONGLONG finishing;
+#else
     char reply[6];
+#endif
     DWORD used;
 
     ~Bridge() { release(); }
@@ -79,6 +88,9 @@ struct Bridge
         if (FAILED(CoCreateGuid(&id)) || !StringFromGUID2(id, session, _countof(session)))
             return L"Could not create a session ID.";
         swprintf_s(name, L"\\\\.\\pipe\\CurveWarp-%s", session);
+#ifdef RGB_OUTPUT
+        output.target.session = id;
+#endif
         pipe = createPipe(name);
         if (!pipe) return L"Could not create a private local connection.";
 
@@ -89,6 +101,11 @@ struct Bridge
         if (tail - exe + _countof(suffix) > MAX_PATH) return L"Editor path too long.";
         wcscpy_s(tail, MAX_PATH - (tail - exe), suffix);
         swprintf_s(command, L"\"%s\" --photoshop %s %lu", exe, session, image.host);
+#ifdef RGB_OUTPUT
+        wcscat_s(command, L" --output");
+#elif defined(RGB_EDIT)
+        wcscat_s(command, L" --edit");
+#endif
 
         job = CreateJobObjectW(NULL, NULL);
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = {};
@@ -167,9 +184,17 @@ struct Bridge
                 return;
             }
 #endif
+#ifdef RGB_OUTPUT
+            if (!output.send(process, pipe, capture.info, image.width, image.height))
+            {
+                error(L"Cannot allocate diagnostic output.");
+                return;
+            }
+#endif
             connected = true;
         }
-        if (used < sizeof(reply))
+        bool complete = used == sizeof(reply) || (used == 6 && reply[5] == 'C');
+        if (!complete)
         {
             DWORD available = 0, received = 0;
             if (!PeekNamedPipe(pipe, NULL, 0, NULL, &available, NULL) ||
@@ -186,16 +211,45 @@ struct Bridge
                 ready = true;
                 SetDlgItemTextW(image.owner, ID_HINT, L"Editor connected. Cancel here or in Curve Warp.");
             }
+#ifdef RGB_OUTPUT
+            if (used >= 6)
+            {
+                if (!finishing) finishing = now;
+                if (reply[5] == 'C' && used == 6) complete = true;
+                else if (reply[5] < 1 || reply[5] > 4 ||
+                         (used == sizeof(reply) && memcmp(reply+6, &output.target, sizeof(Target))))
+                {
+                    error(L"Invalid diagnostic output descriptor.");
+                    return;
+                }
+                else complete = used == sizeof(reply);
+            }
+#else
             if (used == sizeof(reply))
             {
                 if (reply[5] != 'C') { error(L"Invalid editor response."); return; }
+                complete = true;
                 if (!stopping) stopping = now;
             }
+#endif
         }
-        if (exited && used == sizeof(reply))
+#ifdef RGB_OUTPUT
+        if (finishing && now - finishing > 5000) { error(L"Editor completion timed out."); return; }
+#endif
+        if (exited && complete)
         {
             DWORD code;
-            if (GetExitCodeProcess(process, &code) && code == 0) EndDialog(image.owner, IDCANCEL);
+            if (GetExitCodeProcess(process, &code) && code == 0)
+            {
+#ifdef RGB_OUTPUT
+                DWORD extra = 0;
+                if (PeekNamedPipe(pipe, NULL, 0, NULL, &extra, NULL) && extra)
+                    error(L"Invalid diagnostic output length.");
+                else if (!stopping && reply[5] != 'C') EndDialog(image.owner, IDOK);
+                else
+#endif
+                    EndDialog(image.owner, IDCANCEL);
+            }
             else error(L"Editor exited unexpectedly.");
         }
     }
@@ -230,7 +284,23 @@ static INT_PTR CALLBACK dialog(HWND window, UINT msg, WPARAM wp, LPARAM lp)
     return FALSE;
 }
 
-// FR-HOST-013. Neither connection nor inspection ever requests output or succeeds.
+#ifdef RGB_OUTPUT
+static INT_PTR CALLBACK checkpoint(HWND window, UINT msg, WPARAM wp, LPARAM lp)
+{
+    if (msg == WM_INITDIALOG)
+    {
+        SetWindowTextW(window, L"Curve Warp - M6d.2 checkpoint");
+        SetDlgItemTextW(window, ID_HINT, reinterpret_cast<const wchar_t*>(lp));
+        SetDlgItemTextW(window, IDCANCEL, L"Close");
+        return TRUE;
+    }
+    if (msg == WM_CLOSE || (msg == WM_COMMAND && LOWORD(wp) == IDCANCEL))
+        return EndDialog(window, IDCANCEL);
+    return FALSE;
+}
+#endif
+
+// FR-HOST-013. Only validated CW03 diagnostic output can return success.
 extern "C" __declspec(dllexport) void PluginMain(int16 selector, FilterRecordPtr r, intptr_t*, int16* result)
 {
     if (!result) return;
@@ -252,7 +322,11 @@ extern "C" __declspec(dllexport) void PluginMain(int16 selector, FilterRecordPtr
     Metadata packet = { {'C','W','0','1'}, width, height, r->planes, r->depth, GetCurrentProcessId(), NULL };
     b.image = packet;
 #ifdef RGB_CAPTURE
+#ifdef RGB_OUTPUT
+    b.image.version[3] = '3';
+#else
     b.image.version[3] = '2';
+#endif
     const wchar_t* reason = NULL;
     *result = b.capture.read(*r, reason);
     if (*result)
@@ -267,7 +341,22 @@ extern "C" __declspec(dllexport) void PluginMain(int16 selector, FilterRecordPtr
     *result = paramErr;
 #endif
     b.abort = r->abortProc;
-    if (DialogBoxParamW(reinterpret_cast<HINSTANCE>(&__ImageBase), MAKEINTRESOURCEW(ID_PROBE),
-        owner, dialog, reinterpret_cast<LPARAM>(&b)) == IDCANCEL)
-        *result = userCanceledErr;
+    INT_PTR action = DialogBoxParamW(reinterpret_cast<HINSTANCE>(&__ImageBase), MAKEINTRESOURCEW(ID_PROBE),
+        owner, dialog, reinterpret_cast<LPARAM>(&b));
+    if (action == IDCANCEL) *result = userCanceledErr;
+#ifdef RGB_OUTPUT
+    if (action == IDOK)
+    {
+        *result = b.output.publish(*r, b.capture.mapping, b.reply[5]);
+        if (b.output.interrupted)
+        {
+            int total = ((width+255)/256)*((height+255)/256);
+            wchar_t message[160];
+            swprintf_s(message, L"Wrote %d of %d RGB tiles. Returning %d. Check rollback without Undo.",
+                       (total+1)/2, total, int(*result));
+            DialogBoxParamW(reinterpret_cast<HINSTANCE>(&__ImageBase), MAKEINTRESOURCEW(ID_PROBE),
+                owner, checkpoint, reinterpret_cast<LPARAM>(message));
+        }
+    }
+#endif
 }

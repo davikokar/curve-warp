@@ -3,7 +3,11 @@
 
 ID_TRIAL DIALOGEX 0, 0, 305, 170
 STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+#ifdef M6d1
+CAPTION "Curve Warp - M6d.1 rollback test"
+#else
 CAPTION "Curve Warp - M6b.2 rollback test"
+#endif
 FONT 9, "Segoe UI"
 BEGIN
     LTEXT "", ID_DESCRIPTION, 12, 10, 281, 31

@@ -107,10 +107,81 @@ internal static class CaptureTrial
         window.ViewShortcut(Key.D1,ModifierKeys.Control);
         Inspect(false);
         window.ReturnToHost.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (width==1537) EditPreview(capture);
         using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         hash.AppendData(capture.Pixels);
         hash.AppendData(capture.Profile);
         Check(hash.GetHashAndReset().SequenceEqual(digest),"Original changed");
         Console.WriteLine($"PASS capture, ICC, identity, four inspection crops and source reuse. Test peak {Process.GetCurrentProcess().PeakWorkingSet64/1048576.0:F1} MiB");
+    }
+
+    private static void EditPreview(RgbCapture capture)
+    {
+        var window=new Editor(capture,edit:true);
+        var panel=(FrameworkElement)window.Content;
+        panel.Measure(new(1100,720));
+        panel.Arrange(new(0,0,1100,720));
+        var canvas=window.Canvas;
+        void CheckBoundary()
+        {
+            Check(window.HostApply.Visibility==Visibility.Visible && !window.HostApply.IsEnabled &&
+                window.ReturnToHost.IsEnabled && window.ReturnToHost.Visibility==Visibility.Visible,
+                "Preview must only return by cancellation");
+            foreach (var b in new[]{window.OpenPhoto,window.OpenSession,window.SaveSession,
+                window.ApplyPreview,window.FullExport,window.ClosePhoto})
+                Check(!b.IsEnabled && b.Visibility==Visibility.Collapsed,"Unexpected file command "+b.Content);
+        }
+        void Press(Button button)
+        {
+            Check(button.IsEnabled,"Disabled "+button.Content);
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Wait(window.Pending);
+            Check(!canvas.Invalid,window.Status.Text);
+            CheckBoundary();
+        }
+        CheckBoundary();
+        Check(new[]{window.EditingTools,window.CurveTools,(Panel)window.SamplingTools}
+            .All(p=>p.Visibility==Visibility.Visible) && !window.PanGesture(MouseButton.Left) &&
+            window.PanGesture(MouseButton.Right),"Editing controls and pan gestures");
+        var original=canvas.Preview;
+        window.AddAnchor(new(150,500));
+        window.AddAnchor(new(1350,500));
+        Press(window.Finish);
+        Press(window.BindButton);
+        Check(canvas.Preview==original && canvas.State!.Map.Identity,"Binding changed the photo");
+        var middle=canvas.View.Screen(new(750,500));
+        Check(window.BeginDrag(middle),"Grab captured target");
+        window.UpdateDrag(middle+new CurveWarp.Geometry.Point(0,8)*canvas.View.Scale,0);
+        window.EndDrag();
+        Wait(window.Pending);
+        var moved=canvas.State!;
+        Check(!canvas.Invalid && !moved.Pixels.SequenceEqual(capture.Photo.Original),"Missing correction");
+        Press(window.Undo);
+        Check(canvas.State!.Map.Identity,"Undo capture edit");
+        Press(window.Redo);
+        Check(canvas.State!.Pixels.SequenceEqual(moved.Pixels),"Redo capture edit");
+        Press(window.GridButton);
+        Check(canvas.ShowGrid && window.ViewShortcut(Key.B,ModifierKeys.Control) && canvas.Compare &&
+              window.ReleaseComparison(Key.B),"Grid and original comparison");
+        window.MethodPicker.SelectedIndex=1;
+        window.AntiAlias.IsChecked=false;
+        Press(window.ActualButton);
+        Wait(window.ColorsPending);
+        Wait(window.InspectionPending);
+        Check(ReferenceEquals(window.InspectionPixels,capture.Pixels) &&
+              canvas.Detail is { Baseline:not null } detail && detail.Corrected!=detail.Original,
+              "Edited inspection must use the original capture");
+        Press(window.ResetAll);
+        Check(canvas.State!.Map.Identity && window.ViewShortcut(Key.P,ModifierKeys.Control),"Reset and draw");
+        window.AddAnchor(new(150,700));
+        window.AddAnchor(new(1350,700));
+        Press(window.Finish);
+        Press(window.Guard);
+        Check(canvas.State!.Features.Single().Protected,"Captured protection");
+        bool closed=false;
+        window.Closed+=(_,_)=>closed=true;
+        window.ReturnToHost.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(closed,"Return to Photoshop");
+        Console.WriteLine("PASS Photoshop preview editing, history, inspection, protection and disabled output.");
     }
 }

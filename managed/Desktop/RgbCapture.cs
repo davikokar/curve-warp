@@ -56,6 +56,29 @@ internal sealed class RgbCapture
         return new(width,height,pixels,profile,token);
     }
 
+    internal void WriteDiagnostic(byte[] target,byte mode,CancellationToken token)
+    {
+        using var mapping=new SafeFileHandle((nint)BitConverter.ToInt64(target,16),true);
+        var address=MapViewOfFile(mapping,2,0,0,(nuint)Pixels.Length); // FILE_MAP_WRITE
+        if (address==0) throw new IOException("Cannot open the diagnostic output.");
+        try
+        {
+            var block=new byte[Math.Min(Pixels.Length,1024*1024)];
+            for (int i=0;i<Pixels.Length;i+=block.Length)
+            {
+                token.ThrowIfCancellationRequested();
+                int n=Math.Min(block.Length,Pixels.Length-i);
+                if (mode==1) Marshal.Copy(Pixels,i,address+i,n);
+                else
+                {
+                    for (int j=0;j<n;j++) block[j]=(byte)(255-Pixels[i+j]);
+                    Marshal.Copy(block,0,address+i,n);
+                }
+            }
+        }
+        finally { UnmapViewOfFile(address); }
+    }
+
     private RgbCapture(int width,int height,byte[] pixels,byte[] profile,CancellationToken token)
     {
         Pixels=pixels;

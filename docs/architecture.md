@@ -83,9 +83,13 @@ Two-point placement is provisional view state. Committing the projection uses th
 
 [M6b.1](m6b1.md) implements the cancellation-only connection trial with a native modal owner, a supervised editor process and a private control pipe. The pixel exchange and Apply phases below remain proposed. The separate PoC A binary still exercises its original tile operations.
 
-[M6b.2](m6b2.md) isolates the host's rollback decision in a native-only diagnostic. The live controls passed. Checkpoint rollback was checked visually and through host state. Exact sample comparisons at each interruption are still open.
+[M6b.2](m6b2.md) isolates the host's rollback decision in a native-only diagnostic. The live controls passed. Checkpoint rollback was checked visually and through host state. [M6d.1](m6d1.md) subsequently verified exact samples at all five cancellation and filter error checkpoints for RGB8 and RGB16. Live callback failures and editor output remain unverified.
 
 [M6c.1](m6c1.md) implements read-only RGB8 capture through an unnamed mapping and the CW02 control pipe. The editor owns a private immutable source after validation and releases shared storage before preview generation. Host output, identity return and Apply below remain proposed.
+
+[M6c.2](m6c2.md) enables the existing editing session on that capture with the native launch option `--edit`. The control pipe still supports cancellation only. The editor never replaces the source, persists the session or exports captured pixels in this mode.
+
+[M6d.2](m6d2.md) implements a one-shot CW03 diagnostic return for RGB8 using separate capture and output mappings. The native adapter waits for successful editor exit and verifies all pixels before requesting any output planes. Only diagnostic copy and inversion of the original are supported. The following broader design remains proposed for photographic Apply.
 
 1. Inspect host mode, depth, selection, layer extent, origin, channels and large-coordinate support. Reject unsupported configurations before starting. Initially exercise an unselected opaque raster layer. Test masks and transparency separately.
 2. Create session-unique, user-restricted pipe and memory mappings. Copy requested input tiles into a stable read-only editor view. Retain host pointers only within their documented lifetime.

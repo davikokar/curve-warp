@@ -99,8 +99,13 @@ int16 Capture::read(FilterRecord& r, const wchar_t*& reason)
     DWORD size = info.length + info.profile;
     MEMORYSTATUSEX memory = { sizeof(memory) };
     reason = L"Insufficient memory for RGB8 capture and inspection.";
+#ifdef RGB_OUTPUT
+    const UINT64 copies = 3; // Original, managed capture and diagnostic output.
+#else
+    const UINT64 copies = 2;
+#endif
     if (!GlobalMemoryStatusEx(&memory) ||
-        2ULL * size + 128ULL * 1024 * 1024 > min(memory.ullAvailPhys, memory.ullAvailPageFile))
+        copies * size + 128ULL * 1024 * 1024 > min(memory.ullAvailPhys, memory.ullAvailPageFile))
         return memFullErr;
     if (r.abortProc && r.abortProc()) return userCanceledErr;
     mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, size, NULL);
@@ -129,7 +134,9 @@ bool Capture::send(HANDLE process, HANDLE pipe)
 {
     if (!DuplicateHandle(GetCurrentProcess(), mapping, process, &info.view,
                          FILE_MAP_READ, FALSE, 0)) return false;
+#ifndef RGB_OUTPUT
     release();
+#endif
     DWORD sent;
     return WriteFile(pipe, &info, sizeof(info), &sent, NULL) && sent == sizeof(info);
 }

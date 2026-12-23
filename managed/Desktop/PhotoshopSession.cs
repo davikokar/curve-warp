@@ -19,7 +19,9 @@ internal static class PhotoshopSession
     {
         try
         {
-            if (args.Length!=3 || !Guid.TryParseExact(args[1],"B",out var id) ||
+            bool output=args.Length==4 && args[3]=="--output";
+            bool edit=output || args.Length==4 && args[3]=="--edit";
+            if ((!edit && args.Length!=3) || !Guid.TryParseExact(args[1],"B",out var id) ||
                 !uint.TryParse(args[2],out uint host) || host==0) throw new InvalidDataException();
             using var pipe=new NamedPipeClientStream(".","CurveWarp-"+id.ToString("B"),
                 PipeDirection.InOut,PipeOptions.Asynchronous,TokenImpersonationLevel.Identification);
@@ -34,20 +36,35 @@ internal static class PhotoshopSession
             int width=BitConverter.ToInt32(data,4),height=BitConverter.ToInt32(data,8);
             int planes=BitConverter.ToInt32(data,12),depth=BitConverter.ToInt32(data,16);
             nint owner=(nint)BitConverter.ToInt64(data,24);
-            bool capture=data.AsSpan(0,4).SequenceEqual("CW02"u8);
+            if (output!=data.AsSpan(0,4).SequenceEqual("CW03"u8)) throw new InvalidDataException();
+            bool capture=output || data.AsSpan(0,4).SequenceEqual("CW02"u8);
             if ((!capture && !data.AsSpan(0,4).SequenceEqual("CW01"u8)) || width<=0 || height<=0 ||
                 planes is <1 or >32767 || depth is not (8 or 16) || BitConverter.ToUInt32(data,20)!=host ||
                 GetWindowThreadProcessId(owner,out uint pid)==0 || pid!=host)
                 throw new InvalidDataException();
 
             Editor editor;
+            RgbCapture? source=null;
+            byte[] target=new byte[48];
             if (capture)
             {
                 if (planes!=3 || depth!=8) throw new InvalidDataException();
                 byte[] descriptor=new byte[56];
                 await pipe.ReadExactlyAsync(descriptor,startup.Token);
                 var input=await Task.Run(()=>RgbCapture.Read(width,height,descriptor,startup.Token),startup.Token);
-                editor=new Editor(input);
+                editor=new Editor(input,edit);
+                if (output)
+                {
+                    await pipe.ReadExactlyAsync(target,startup.Token);
+                    if (new Guid(target.AsSpan(0,16))!=id || BitConverter.ToInt64(target,16)==0 ||
+                        BitConverter.ToInt32(target,24)!=width || BitConverter.ToInt32(target,28)!=height ||
+                        BitConverter.ToInt32(target,32)!=width*3 || BitConverter.ToInt32(target,36)!=input.Pixels.Length ||
+                        BitConverter.ToInt32(target,40)!=1 || BitConverter.ToInt32(target,44)!=24)
+                        throw new InvalidDataException("Invalid RGB8 output target.");
+                    source=input;
+                    editor.DiagnosticTools.Visibility=Visibility.Visible;
+                    editor.Title+=" · M6d.2 output diagnostic";
+                }
             }
             else editor=new Editor($"{width} × {height} px · {planes} active channels · {depth} bits/channel");
             new WindowInteropHelper(editor).Owner=owner;
@@ -55,13 +72,33 @@ internal static class PhotoshopSession
             editor.Closed+=(_,_)=>closed.TrySetResult();
             editor.Show();
             editor.Activate();
-            await pipe.WriteAsync(capture ? "CW02R"u8.ToArray() : "CW01R"u8.ToArray(),startup.Token);
+            await pipe.WriteAsync(output ? "CW03R"u8.ToArray() : capture ? "CW02R"u8.ToArray() : "CW01R"u8.ToArray(),startup.Token);
             byte[] command=new byte[1];
             var incoming=pipe.ReadAsync(command.AsMemory()).AsTask();
             if (await Task.WhenAny(closed.Task,incoming)==incoming)
             {
                 if (await incoming!=1 || command[0]!='X') throw new InvalidDataException();
                 if (editor.IsVisible) editor.Close();
+            }
+            else if (source!=null && editor.DiagnosticMode!=0)
+            {
+                // Only the immutable original (revision 1) can be returned by this diagnostic.
+                byte mode=editor.DiagnosticMode;
+                using var stop=new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                var write=Task.Run(()=>source.WriteDiagnostic(target,mode,stop.Token));
+                if (await Task.WhenAny(write,incoming)==incoming) stop.Cancel();
+                try { await write; }
+                catch (OperationCanceledException) when (incoming.IsCompleted) { }
+                if (!incoming.IsCompleted)
+                {
+                    byte[] complete=new byte[49];
+                    complete[0]=mode;
+                    target.CopyTo(complete,1);
+                    await pipe.WriteAsync(complete,stop.Token);
+                    app.Shutdown(0);
+                    return;
+                }
+                if (await incoming!=1 || command[0]!='X') throw new InvalidDataException();
             }
             await pipe.WriteAsync("C"u8.ToArray());
             app.Shutdown(0);

@@ -5,7 +5,7 @@
 #include <stdio.h>
 
 typedef void (*Entry)(int16, FilterRecordPtr, intptr_t*, int16*);
-enum Trial { CloseEditor, EscapeKey, EnterKey, NativeCancel, HostAbort, Crash, Missing, Wrong, Disconnect, Timeout };
+enum Trial { CloseEditor, EscapeKey, EnterKey, NativeCancel, HostAbort, CopyOutput, InvertOutput, CancelOutput, ErrorOutput, Crash, Missing, Wrong, Disconnect, Timeout, Invalid, Truncated, Corrupt, LateCrash };
 static Trial trial;
 static HWND host, owner;
 static HANDLE child;
@@ -14,6 +14,9 @@ static DWORD start;
 static Boolean MACPASCAL abortRequested() { return trial == HostAbort && acted; }
 #ifdef RGB_CAPTURE
 #include "CaptureTrial.h"
+#ifdef RGB_OUTPUT
+#include "OutputTrial.h"
+#endif
 #else
 static OSErr MACPASCAL advance() { assert(false); return paramErr; }
 #endif
@@ -26,7 +29,11 @@ static BOOL CALLBACK findEditor(HWND w, LPARAM)
     if (!wcsstr(title, L"Curve Warp")) return TRUE;
 #ifdef RGB_CAPTURE
     wchar_t expected[80];
+#ifdef RGB_EDIT
+    swprintf_s(expected, L"%d \xD7 %d px \xB7 RGB8 preview only", width, height);
+#else
     swprintf_s(expected, L"%d \xD7 %d px \xB7 RGB8 inspection", width, height);
+#endif
     assert(wcsstr(title, expected));
 #else
     assert(wcsstr(title, trial == CloseEditor ? L"641 \xD7 479 px \xB7 3 active channels \xB7 8 bits/channel" :
@@ -54,6 +61,12 @@ static BOOL CALLBACK findEditor(HWND w, LPARAM)
         PostMessageW(w, WM_KEYUP, VK_RETURN, 1);
         break;
     case NativeCancel: PostMessageW(owner, WM_COMMAND, IDCANCEL, 0); break;
+#ifdef RGB_OUTPUT
+    case CopyOutput: case InvertOutput: case CancelOutput: case ErrorOutput:
+        worker = CreateThread(NULL,0,operate,w,0,NULL);
+        assert(worker);
+        break;
+#endif
     case Crash: assert(TerminateProcess(child, 77)); break;
     default: assert(trial == HostAbort);
     }
@@ -62,7 +75,23 @@ static BOOL CALLBACK findEditor(HWND w, LPARAM)
 
 static BOOL CALLBACK inspect(HWND w, LPARAM)
 {
-    if (GetWindow(w, GW_OWNER) != host || !GetDlgItem(w, ID_HINT)) return TRUE;
+#ifdef RGB_OUTPUT
+    if (trial == CancelOutput || trial == ErrorOutput)
+    {
+        wchar_t message[180];
+        GetWindowTextW(w, message, _countof(message));
+        if (wcsstr(message,L"M6d.2 checkpoint"))
+        {
+            GetDlgItemTextW(w, ID_HINT, message, _countof(message));
+            assert(wcsstr(message, L"3 of 6 RGB tiles") &&
+                   wcsstr(message, trial==CancelOutput ? L"-128" : L"-30100"));
+            checkpointSeen = true;
+            assert(PostMessageW(w,WM_CLOSE,0,0));
+            return FALSE;
+        }
+    }
+#endif
+    if (GetWindow(w,GW_OWNER) != host || !GetDlgItem(w, ID_HINT)) return TRUE;
     owner = w;
     assert(!IsWindowEnabled(host));
     wchar_t text[256];
@@ -74,7 +103,10 @@ static BOOL CALLBACK inspect(HWND w, LPARAM)
         return FALSE;
     }
     wprintf(L"Diagnostic: %s\n", text);
-    assert((trial == Crash && wcsstr(text, L"connection lost")) ||
+    assert((trial == Invalid && wcsstr(text,L"Invalid diagnostic")) ||
+           (trial == LateCrash && wcsstr(text,L"unexpectedly")) ||
+           (trial == Truncated && wcsstr(text,L"connection lost")) ||
+           (trial == Crash && wcsstr(text, L"connection lost")) ||
            (trial == Missing && wcsstr(text, L"Cannot launch")) ||
            (trial == Wrong && wcsstr(text, L"Incompatible")) ||
            (trial == Disconnect && wcsstr(text, L"connection lost")) ||
@@ -86,7 +118,7 @@ static BOOL CALLBACK inspect(HWND w, LPARAM)
 
 static void CALLBACK tick(HWND, UINT, UINT_PTR, DWORD)
 {
-    if (GetTickCount() - start > 22000) { puts("FAIL: dialog timeout"); ExitProcess(2); }
+    if (GetTickCount() - start > 40000) { printf("FAIL: dialog timeout, acted %d, trial %d\n", int(acted), int(trial)); ExitProcess(2); }
     EnumThreadWindows(GetCurrentThreadId(), inspect, 0);
 }
 
@@ -102,6 +134,13 @@ static void run(Entry entry, Trial which)
     r.platformData = &platform;
 #ifdef RGB_CAPTURE
     prepare(r, big);
+#ifdef RGB_OUTPUT
+    writes = 0;
+    checkpointSeen = false;
+    worker = NULL;
+    r.advanceState = outputAdvance;
+    r.progressProc = outputProgress;
+#endif
 #else
     r.imageSize.h = 641;
     r.imageSize.v = 479;
@@ -126,14 +165,29 @@ static void run(Entry entry, Trial which)
     assert(timer);
     entry(filterSelectorStart, &r, &data, &result);
     KillTimer(NULL, timer);
-    assert(IsWindowEnabled(host) && result == userCanceledErr && data == 42);
+    int16 expected = userCanceledErr;
+#ifdef RGB_OUTPUT
+    if (worker)
+    {
+        assert(WaitForSingleObject(worker,3000)==WAIT_OBJECT_0);
+        CloseHandle(worker);
+        verifyPlane();
+        bool interrupted = trial==CancelOutput || trial==ErrorOutput;
+        assert(checkpointSeen==interrupted);
+        assert(writes==(interrupted ? (expectedRequests()/3+1)/2*3 : expectedRequests()));
+        expected = interrupted ? (trial==CancelOutput ? userCanceledErr : filterBadParameters) : noErr;
+    }
+    else assert(!writes);
+    if (trial==Corrupt) expected = filterBadParameters;
+#endif
+    assert(IsWindowEnabled(host) && result == expected && data == 42);
 #ifdef RGB_CAPTURE
     assert(calls == expectedRequests() && progressRows == height && !locks);
     assert(!big.inRect32.right && !big.outRect32.right && !r.cannotUndo);
 #else
     assert(!memcmp(&r, &original, sizeof(r)) && !memcmp(&bounds, &big, sizeof(big)));
 #endif
-    assert(diagnostic == (trial >= Crash));
+    assert(diagnostic == (trial >= Crash && trial != Corrupt));
     if (trial < Missing)
     {
         assert(acted && WaitForSingleObject(child, 3000) == WAIT_OBJECT_0);
@@ -162,9 +216,27 @@ static int fake(const wchar_t* id)
     assert(!MapViewOfFile(info.view, FILE_MAP_WRITE, 0, 0, 0));
     CloseHandle(info.view);
 #endif
+#ifdef RGB_OUTPUT
+    Target target;
+    assert(ReadFile(pipe,&target,sizeof(target),&count,NULL) && count==sizeof(target));
+#endif
     char reply[] = "CW00R";
     if (wcscmp(fault, L"wrong")) memcpy(reply, packet, 4);
     assert(WriteFile(pipe, reply, 5, &count, NULL));
+#ifdef RGB_OUTPUT
+    if (wcscmp(fault,L"wrong") && wcscmp(fault,L"disconnect"))
+    {
+        if (!wcscmp(fault,L"session")) ++target.session.Data1;
+        if (!wcscmp(fault,L"revision")) ++target.revision;
+        if (!wcscmp(fault,L"stride")) ++target.stride;
+        if (!wcscmp(fault,L"length")) --target.length;
+        if (!wcscmp(fault,L"width")) ++target.width;
+        BYTE response[1+sizeof(Target)] = { 1 };
+        memcpy(response+1,&target,sizeof(target));
+        assert(WriteFile(pipe,response,!wcscmp(fault,L"truncated") ? 8 : sizeof(response),&count,NULL));
+        if (!wcscmp(fault,L"latecrash")) return 77;
+    }
+#endif
     CloseHandle(pipe);
     // A broken pipe must be detected even when the process remains alive.
     if (!wcscmp(fault, L"disconnect")) Sleep(30000);
@@ -173,7 +245,8 @@ static int fake(const wchar_t* id)
 
 int wmain(int argc, wchar_t** argv)
 {
-    if (argc == 4 && !wcscmp(argv[1], L"--photoshop")) return fake(argv[2]);
+    if ((argc == 4 || (argc == 5 && (!wcscmp(argv[4], L"--edit") || !wcscmp(argv[4], L"--output")))) &&
+        !wcscmp(argv[1], L"--photoshop")) return fake(argv[2]);
     setvbuf(stdout, NULL, _IONBF, 0);
     HMODULE module = LoadLibraryW(L".\\CurveWarp.8bf");
     assert(module && FindResourceW(module, MAKEINTRESOURCEW(16000), L"PiPL"));
@@ -192,6 +265,9 @@ int wmain(int argc, wchar_t** argv)
         readPhoto(argv);
         captureTests(entry);
         run(entry, EscapeKey);
+#ifdef RGB_OUTPUT
+        run(entry, InvertOutput);
+#endif
         free(photo);
         return 0;
     }
@@ -204,10 +280,24 @@ int wmain(int argc, wchar_t** argv)
         else if (!wcscmp(argv[1], L"wrong")) run(entry, Wrong);
         else if (!wcscmp(argv[1], L"disconnect")) run(entry, Disconnect);
         else if (!wcscmp(argv[1], L"timeout")) run(entry, Timeout);
+#ifdef RGB_OUTPUT
+        else if (!wcscmp(argv[1],L"corrupt")) run(entry,Corrupt);
+        else if (!wcscmp(argv[1],L"latecrash")) run(entry,LateCrash);
+        else if (!wcscmp(argv[1],L"truncated")) run(entry,Truncated);
+        else run(entry,Invalid);
+#else
         else return 1;
+#endif
     }
     else
     {
+#ifdef RGB_OUTPUT
+        outputFailures();
+        run(entry, CopyOutput);
+        run(entry, InvertOutput);
+        run(entry, CancelOutput);
+        run(entry, ErrorOutput);
+#endif
         run(entry, CloseEditor);
         run(entry, EscapeKey);
 #ifndef RGB_CAPTURE

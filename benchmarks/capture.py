@@ -1,6 +1,7 @@
 """RGB8 read-only WPF and simulated filter trials. No Photoshop or deployment."""
 from pathlib import Path
 import argparse
+import os
 import subprocess
 import tempfile
 
@@ -12,8 +13,9 @@ from skimage import data_dir
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--managed-only", action="store_true", help="Skip the interactive native bridge")
 args = parser.parse_args()
-build = Path("build/M6c1/x64").resolve()
-test = Path("managed/EditorTests/bin/M6c1/Release/net9.0-windows/CurveWarp.EditorTests.dll")
+milestone = os.getenv("CURVE_WARP_BRIDGE", "M6c1")
+build = (Path("build") / milestone / "x64").resolve()
+test = Path("managed/EditorTests/bin") / milestone / "Release/net9.0-windows/CurveWarp.EditorTests.dll"
 icc = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
 with Image.open(Path(data_dir) / "astronaut.png") as source:
     photo = np.asarray(source.convert("RGB"))

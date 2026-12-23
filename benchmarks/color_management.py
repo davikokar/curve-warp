@@ -14,7 +14,9 @@ profiles = Path(os.environ["windir"]) / "System32/spool/drivers/color"
 srgb = profiles / "sRGB Color Space Profile.icm"
 adobe = profiles / "AdobeRGB1998.icc"
 pro = profiles / "ProPhoto.icm"
-dell = profiles / "Dell_U3223QE_Native_v2.icm"
+native = profiles / os.getenv("CURVE_WARP_ICC_NATIVE", "Dell_U3223QE_Native_v2.icm")
+display = profiles / os.getenv("CURVE_WARP_ICC_DISPLAY", "Dell_U3223QE_DCIP3_v2.icm")
+print("ICC test targets", native, display, flush=True)
 v4 = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
 folder = Path(tempfile.mkdtemp(prefix="color-", dir="build"))
 print(folder, flush=True)
@@ -34,9 +36,9 @@ cases = [
     ("adobe.png", rgb, adobe.read_bytes(), srgb),
     ("pro.png", rgba, pro.read_bytes(), srgb),
     ("photo.jpg", astronaut(), adobe.read_bytes(), srgb),
-    ("v4.png", rgb, v4, dell),
+    ("v4.png", rgb, v4, native),
     ("untagged.png", rgb, None, adobe),
-    ("display.png", astronaut(), pro.read_bytes(), profiles / "Dell_U3223QE_DCIP3_v2.icm"),
+    ("display.png", astronaut(), pro.read_bytes(), display),
     ("srgb.png", rgba, srgb.read_bytes(), adobe),
     ("native.tif", rgba.astype(np.uint16) * 257, adobe.read_bytes(), srgb),
     ("opaque.tif", rgb.astype(np.uint16) * 257, adobe.read_bytes(), srgb),

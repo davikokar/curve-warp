@@ -31,18 +31,43 @@ public partial class Editor : Window
     private bool Editable => Canvas.Selected<0 || State!.Features[Canvas.Selected] is { Visible:true,Protected:false };
     private P Center => new(Canvas.ActualWidth/2,Canvas.ActualHeight/2);
     private readonly RgbCapture? capture;
+    private readonly bool inspectionOnly;
 
-    internal Editor(RgbCapture input) : this()
+    internal Editor(RgbCapture input,bool edit=false) : this()
     {
         capture=input;
+        inspectionOnly=!edit;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
-        EditingTools.Visibility=CurveTools.Visibility=SamplingTools.Visibility=Visibility.Collapsed;
-        OpenPhoto.Visibility=OpenSession.Visibility=Overlays.Visibility=OriginalButton.Visibility=Visibility.Collapsed;
+        OpenPhoto.Visibility=OpenSession.Visibility=SaveSession.Visibility=ClosePhoto.Visibility=
+            ApplyPreview.Visibility=FullExport.Visibility=Visibility.Collapsed;
+        if (edit)
+        {
+            HostApply.Visibility=Visibility.Visible;
+            ReturnToHost.Content="Discard and return";
+            ReturnToHost.ToolTip="Discard all preview edits and return to Photoshop without changes.";
+            Discard.Content="Cancel edit";
+        }
+        else
+        {
+            EditingTools.Visibility=CurveTools.Visibility=SamplingTools.Visibility=Visibility.Collapsed;
+            Overlays.Visibility=OriginalButton.Visibility=Visibility.Collapsed;
+        }
         ReturnToHost.Visibility=Visibility.Visible;
         var photo=input.Photo;
         SetPhoto(new Session(photo),PhotoFile.Bitmap(photo,photo.Original),"Photoshop");
-        Title=$"Curve Warp — Photoshop · {photo.Width} × {photo.Height} px · RGB8 inspection";
-        Refresh("Read-only · Wheel to zoom, drag to pan. Ctrl+1 for full resolution. Esc returns to Photoshop.");
+        Title=$"Curve Warp — Photoshop · {photo.Width} × {photo.Height} px · RGB8 "+
+            (edit ? "preview only · Closing discards edits" : "inspection");
+        Refresh(edit ? "Click to draw. Enter finishes a curve. Esc cancels an edit. Closing discards all edits."
+            : "Read-only · Wheel to zoom, drag to pan. Ctrl+1 for full resolution. Esc returns to Photoshop.");
+    }
+
+    internal byte DiagnosticMode { get; private set; }
+
+    private void RunDiagnostic(object sender,RoutedEventArgs e)
+    {
+        if (capture==null || !DiagnosticTools.IsVisible || Disposable.IsChecked!=true) return;
+        DiagnosticMode=(byte)(sender==TestCopy ? 1 : sender==TestInvert ? 2 : sender==TestCancel ? 3 : 4);
+        Close();
     }
 
     private void CloseInspection(object sender,RoutedEventArgs e) => Close();
@@ -115,7 +140,8 @@ public partial class Editor : Window
         UpdateTools(idle);
         if (capture!=null)
         {
-            OpenPhoto.IsEnabled=OpenSession.IsEnabled=SaveSession.IsEnabled=Draw.IsEnabled=false;
+            OpenPhoto.IsEnabled=OpenSession.IsEnabled=SaveSession.IsEnabled=false;
+            if (inspectionOnly) Draw.IsEnabled=false;
             ApplyPreview.IsEnabled=FullExport.IsEnabled=ClosePhoto.IsEnabled=false;
         }
         Overlays.IsEnabled=!loading && State!=null && !Canvas.Compare && Canvas.References==null;
@@ -142,7 +168,7 @@ public partial class Editor : Window
 
     private async void Open(object sender,RoutedEventArgs e)
     {
-        if (loading || busy || drag!=null || pan!=null || referenceDrag>=0) return;
+        if (capture!=null || loading || busy || drag!=null || pan!=null || referenceDrag>=0) return;
         var picker=new OpenFileDialog { Filter=PhotoFile.Filter };
         if (picker.ShowDialog(this)!=true) return;
         if (State!=null && (State.Features.Length>0 || Canvas.First!=null) &&
@@ -185,7 +211,7 @@ public partial class Editor : Window
         var p=session.Photo;
         Metadata.Text=$"{p.Format}   {name}   {p.Width} × {p.Height}   ·   {(p.HasAlpha ? "RGBA8" : "RGB8")} preview {p.RasterWidth} × {p.RasterHeight}";
         Fit(this,new RoutedEventArgs());
-        if (capture==null) StartDrawing();
+        if (!inspectionOnly) StartDrawing();
     }
 
     private void ShowFrame(Frame frame)
@@ -568,7 +594,7 @@ public partial class Editor : Window
         if (State==null || loading || Canvas.Compare || drag!=null || pan!=null || referenceDrag>=0) return;
         Canvas.Focus();
         P q=Pointer(e),p=Canvas.View.Image(q);
-        if (capture==null && e.ChangedButton==MouseButton.Right && AnchorMenu(q) is { } menu)
+        if (!inspectionOnly && e.ChangedButton==MouseButton.Right && AnchorMenu(q) is { } menu)
         {
             e.Handled=true;
             menu.IsOpen=true;
@@ -580,7 +606,7 @@ public partial class Editor : Window
             e.Handled=true;
             return;
         }
-        if (capture!=null || busy || Canvas.Hidden) return;
+        if (inspectionOnly || busy || Canvas.Hidden) return;
         if (Canvas.References is { } refs)
         {
             if (e.ChangedButton!=MouseButton.Left) return;
@@ -702,7 +728,7 @@ public partial class Editor : Window
 
     private void KeyPressed(object sender,KeyEventArgs e)
     {
-        if (capture!=null)
+        if (inspectionOnly)
         {
             if (e.Key==Key.Escape) { e.Handled=true; Close(); }
             else if (e.Key is Key.F or Key.D1 or Key.NumPad1)
@@ -760,6 +786,9 @@ public partial class Editor : Window
         }
         if (ctrl && e.Key==Key.O) { if (!e.IsRepeat && OpenPhoto.IsEnabled) Open(sender,e); }
         else if (ctrl && e.Key==Key.H) { if (!e.IsRepeat) Toggle(sender,e); }
+        else if (e.Key==Key.Escape && capture!=null && !e.IsRepeat && !busy && drag==null && pan==null &&
+            !Canvas.Compare && Canvas.First==null && Canvas.Draft==null && State!.Features.Length==0 &&
+            !history.CanUndo && !history.CanRedo) Close();
         else if (e.Key==Key.Escape && Discard.IsEnabled) Cancel(sender,e);
         else if (e.Key==Key.Delete && DeleteButton.IsEnabled && !e.IsRepeat) DeleteCurve(sender,e);
         else if (e.Key==Key.Enter && Canvas.References!=null && TwoPoints.IsEnabled) ReferenceCommand(sender,e);

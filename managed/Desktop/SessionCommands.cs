@@ -120,6 +120,7 @@ public partial class Editor
 
     private void CancelSession(object sender,RoutedEventArgs e)
     {
+        if (capture!=null) return;
         if ((State!.Features.Length>0 || Canvas.First!=null || history.CanRedo) &&
             MessageBox.Show(this,"Discard all curves and editing history?","Cancel session",
                 MessageBoxButton.OKCancel,MessageBoxImage.Question,MessageBoxResult.Cancel)!=MessageBoxResult.OK) return;
@@ -151,6 +152,7 @@ public partial class Editor
 
     private void ExportPreview(object sender,RoutedEventArgs e)
     {
+        if (capture!=null) return;
         var photo=State!.Photo;
         var dialog=new SaveFileDialog
         {

@@ -42,6 +42,17 @@
    <TextBlock x:Name="ComparisonHint" Visibility="Collapsed" Margin="14,0" VerticalAlignment="Center" Foreground="Gold" TextTrimming="CharacterEllipsis"/>
    <TextBlock x:Name="Metadata" Margin="14,0" VerticalAlignment="Center" Foreground="#B8BEC6" TextTrimming="CharacterEllipsis"/>
   </DockPanel>
+  <WrapPanel x:Name="DiagnosticTools" DockPanel.Dock="Top" Visibility="Collapsed" Background="#36312B" Margin="10,0,10,5">
+   <CheckBox x:Name="Disposable" Foreground="White" VerticalAlignment="Center" Margin="10,4"
+     Content="Disposable RGB8 copy" ToolTip="I confirm this document is a disposable single-background test copy."/>
+   <StackPanel Orientation="Horizontal" IsEnabled="{Binding IsChecked, ElementName=Disposable}">
+    <Button x:Name="TestCopy" Click="RunDiagnostic" Content="Copy original"/>
+    <Button x:Name="TestInvert" Click="RunDiagnostic" Content="Invert original"/>
+    <Button x:Name="TestCancel" Click="RunDiagnostic" Content="Invert, cancel halfway"/>
+    <Button x:Name="TestError" Click="RunDiagnostic" Content="Invert, fail halfway"/>
+   </StackPanel>
+   <TextBlock Margin="8,4" VerticalAlignment="Center" Foreground="Gold" Text="Writes to Photoshop. Discards preview edits."/>
+  </WrapPanel>
   <DockPanel DockPanel.Dock="Bottom" Margin="13,8">
    <TextBlock x:Name="Zoom" DockPanel.Dock="Right" Margin="12,0"/>
    <TextBlock x:Name="DetailStatus" DockPanel.Dock="Right" Width="102" TextAlignment="Right" Foreground="#92D9C2" Margin="4,0"/>
@@ -50,6 +61,8 @@
   </DockPanel>
   <DockPanel x:Name="EditingTools" DockPanel.Dock="Left" Margin="6" LastChildFill="False">
    <StackPanel DockPanel.Dock="Bottom">
+    <Button x:Name="HostApply" Visibility="Collapsed" Content="Apply" IsEnabled="False"
+      ToolTipService.ShowOnDisabled="True" ToolTip="Preview only. This build cannot send edits to Photoshop."/>
     <Button x:Name="ResetAll" Content="Reset all" Click="ResetSession" ToolTip="Clear all curves and corrections (undoable)"/>
     <Button x:Name="SaveSession" Content="Save session…" Click="StoreSession" ToolTip="Save an editable .curvewarp file (Ctrl+S)"/>
     <Button x:Name="ClosePhoto" Content="Cancel session" Click="CancelSession" ToolTip="Close the photo and discard the session"/>

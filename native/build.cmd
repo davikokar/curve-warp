@@ -10,7 +10,10 @@ set "INCLUDE=%VC%\include;%KIT%\Include\shared;%KIT%\Include\um;%API%;%API%\phot
 set "LIB=%VC%\lib\amd64;%KIT%\Lib\win8\um\x64"
 if /i "%~1"=="M6b1" goto bridge
 if /i "%~1"=="M6b2" goto rollback
+if /i "%~1"=="M6d1" goto rollback
 if /i "%~1"=="M6c1" goto bridge
+if /i "%~1"=="M6c2" goto bridge
+if /i "%~1"=="M6d2" goto bridge
 if not exist build\x64 mkdir build\x64
 cd build\x64 || goto fail
 "%SDK%\samplecode\resources\Cnvtpipl.exe" ..\..\native\CurveWarp.r CurveWarp.rc || goto fail
@@ -23,12 +26,14 @@ if /i "%~1"=="test" (
 )
 goto done
 :rollback
-if not exist build\M6b2\x64 mkdir build\M6b2\x64
-cd build\M6b2\x64 || goto fail
+set "MILESTONE=M6b2"
+if /i "%~1"=="M6d1" set "MILESTONE=M6d1"
+if not exist build\%MILESTONE%\x64 mkdir build\%MILESTONE%\x64
+cd build\%MILESTONE%\x64 || goto fail
 set "SRC=..\..\..\native"
 "%SDK%\samplecode\resources\Cnvtpipl.exe" %SRC%\CurveWarp.r CurveWarp.rc || goto fail
 rc /nologo CurveWarp.rc || goto fail
-rc /nologo /fo Rollback.res %SRC%\Rollback.rc || goto fail
+rc /nologo /d %MILESTONE% /fo Rollback.res %SRC%\Rollback.rc || goto fail
 cl /nologo /W4 /MT /O2 /DWIN32 /LD %SRC%\Rollback.cpp %SRC%\Transfer.cpp CurveWarp.res Rollback.res user32.lib /link /OPT:REF /MACHINE:X64 /OUT:CurveWarp.8bf || goto fail
 if /i "%~2"=="test" (
     cl /nologo /W4 /MT /O2 /DWIN32 %SRC%\RollbackTest.cpp user32.lib || goto fail
@@ -38,11 +43,15 @@ goto done
 :bridge
 set "MILESTONE=M6b1"
 if /i "%~1"=="M6c1" set "MILESTONE=M6c1"
+if /i "%~1"=="M6c2" set "MILESTONE=M6c2"
+if /i "%~1"=="M6d2" set "MILESTONE=M6d2"
 if not exist build\%MILESTONE%\x64 mkdir build\%MILESTONE%\x64
 cd build\%MILESTONE%\x64 || goto fail
 set "SRC=..\..\..\native"
 set "CAPTURE="
-if /i "%~1"=="M6c1" set "CAPTURE=/DRGB_CAPTURE %SRC%\Capture.cpp %SRC%\Transfer.cpp bcrypt.lib"
+if not "%MILESTONE%"=="M6b1" set "CAPTURE=/DRGB_CAPTURE %SRC%\Capture.cpp %SRC%\Transfer.cpp bcrypt.lib"
+if "%MILESTONE%"=="M6c2" set "CAPTURE=/DRGB_EDIT %CAPTURE%"
+if "%MILESTONE%"=="M6d2" set "CAPTURE=/DRGB_EDIT /DRGB_OUTPUT %CAPTURE% %SRC%\Output.cpp"
 "%SDK%\samplecode\resources\Cnvtpipl.exe" %SRC%\CurveWarp.r CurveWarp.rc || goto fail
 rc /nologo CurveWarp.rc || goto fail
 rc /nologo /fo Bridge.res %SRC%\Bridge.rc || goto fail

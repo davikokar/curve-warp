@@ -24,6 +24,10 @@ with tempfile.TemporaryDirectory(prefix="bridge trial ", dir="build") as folder:
     shutil.copy2(harness, desktop / "CurveWarp.Desktop.exe")
     for scenario in ("wrong", "disconnect", "timeout"):
         check(scenario)
+    if release.parent.name == "M6d2":
+        for scenario in ("session", "revision", "stride", "length", "width", "truncated", "corrupt", "latecrash"):
+            check(scenario)
+        print("PASS stale session/revision, bad layout, truncated reply, corrupt pixels and late crash.")
 
 editor = release / "Desktop/CurveWarp.Desktop.exe"
 invalid = subprocess.run([editor, "--photoshop", "invalid", "0"], timeout=8)

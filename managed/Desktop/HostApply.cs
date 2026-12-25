@@ -20,13 +20,15 @@ public partial class Editor
         !Canvas.Invalid && !Canvas.Compare && Canvas.Draft==null && Canvas.First==null &&
         Canvas.References==null && State is { Map.Identity:false } && Radius.Text==CurrentRadius;
 
-    internal void EnableApply(Stream pipe,byte[] target)
+    internal void EnableApply(Stream pipe,byte[] target,bool extended=false,bool layers=false)
     {
         if (capture==null || inspectionOnly) throw new InvalidOperationException();
         applyPipe=pipe;
         applyTarget=target;
-        Title=$"Curve Warp — Photoshop · {capture.Photo.Width} × {capture.Photo.Height} px · RGB8 · M6d.3";
-        HostApply.ToolTip="Apply the full-resolution correction to the background in Photoshop.";
+        Title=$"Curve Warp — Photoshop · {capture.Photo.Width} × {capture.Photo.Height} px · {capture.Photo.Format} · "+(layers ? "M6e" : extended ? "M6d.4" : "M6d.3");
+        HostApply.ToolTip=capture.Photo.HasAlpha
+            ? "Replace the active layer’s pixels and transparency in Photoshop."
+            : "Apply the full-resolution correction to the background in Photoshop.";
         HostApply.Click+=async (_,_)=>await ApplyToHost();
         Refresh("Bind a curve and move its target to enable Apply. Discard returns without changes.");
     }
@@ -75,34 +77,46 @@ internal static class HostRender
         int w=photo.Width,h=photo.Height;
         if (state.Photo!=photo || state.Map.Identity || target.Length!=48 ||
             BitConverter.ToInt32(target,24)!=w || BitConverter.ToInt32(target,28)!=h ||
-            BitConverter.ToInt32(target,32)!=w*3 || BitConverter.ToInt32(target,36)!=capture.Pixels.Length ||
-            BitConverter.ToUInt32(target,40)==0 || BitConverter.ToInt32(target,44)!=24)
+            BitConverter.ToInt32(target,32)!=w*photo.Channels*(photo.Depth/8) || BitConverter.ToInt32(target,36)!=capture.ByteCount ||
+            BitConverter.ToUInt32(target,40)==0 || BitConverter.ToInt32(target,44)!=photo.Depth*photo.Channels)
             throw new InvalidDataException("Invalid Photoshop render request.");
-        PhotoExport.CheckMemory(w,h,available,cached:true);
+        PhotoExport.CheckMemory(w,h,available,photo.Depth,alpha:photo.HasAlpha,cached:true);
         state.ValidateFinal(token);
         // Borrow the process-owned handle across retries. The last writer exits
         // before Photoshop reads the mapping. Each attempt starts at row zero.
         using var handle=new SafeFileHandle((nint)BitConverter.ToInt64(target,16),false);
-        var address=RgbCapture.MapViewOfFile(handle,2,0,0,(nuint)capture.Pixels.Length);
+        var address=RgbCapture.MapViewOfFile(handle,2,0,0,(nuint)capture.ByteCount);
         if (address==0) throw new IOException("Cannot map Photoshop output.");
         try
         {
             using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            int rows=PhotoExport.StripRows(w,h,8,false);
-            var strip=new byte[checked(w*rows*3)];
+            int rows=PhotoExport.StripRows(w,h,photo.Depth,photo.HasAlpha);
+            var strip=new byte[checked(w*rows*photo.Channels*(photo.Depth/8))];
+            var band=photo.Depth==16 ? new ushort[w*rows*photo.Channels] : null;
             int written=0;
             for (int top=0;top<h;top+=rows)
             {
                 token.ThrowIfCancellationRequested();
-                int height=Math.Min(rows,h-top),count=height*w*3;
-                PhotoExport.RenderStrip(state,capture.Pixels,strip,top,height,method,antiAlias,token);
+                int height=Math.Min(rows,h-top),count=height*w*photo.Channels;
+                if (band==null)
+                {
+                    PhotoExport.RenderStrip(state,capture.Pixels,strip,top,height,method,antiAlias,token);
+                    if (photo.HasAlpha) RgbCapture.SwapRedBlue(strip.AsSpan(0,count));
+                }
+                else
+                {
+                    PhotoExport.RenderStrip(state,(ushort[])capture.Samples,band,top,height,method,antiAlias,token);
+                    var host=MemoryMarshal.Cast<byte,ushort>(strip);
+                    for (int i=0;i<count;i++) host[i]=RgbCapture.Pack(band[i]);
+                    count*=2;
+                }
                 hash.AppendData(strip,0,count);
                 Marshal.Copy(strip,0,address+written,count);
                 written+=count;
-                progress((int)(100L*written/capture.Pixels.Length));
+                progress((int)(100L*written/capture.ByteCount));
             }
             token.ThrowIfCancellationRequested();
-            if (written!=capture.Pixels.Length) throw new InvalidDataException("Incomplete Photoshop render.");
+            if (written!=capture.ByteCount) throw new InvalidDataException("Incomplete Photoshop render.");
             var packet=new byte[81];
             packet[0]=(byte)'P';
             target.CopyTo(packet,1);

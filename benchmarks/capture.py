@@ -1,4 +1,4 @@
-"""RGB8 read-only WPF and simulated filter trials. No Photoshop or deployment."""
+"""RGB8 and RGB16 read-only WPF and simulated filter trials. No Photoshop or deployment."""
 from pathlib import Path
 import argparse
 import os
@@ -15,7 +15,7 @@ parser.add_argument("--managed-only", action="store_true", help="Skip the intera
 args = parser.parse_args()
 milestone = os.getenv("CURVE_WARP_BRIDGE", "M6c1")
 build = (Path("build") / milestone / "x64").resolve()
-test = Path("managed/EditorTests/bin") / milestone / "Release/net9.0-windows/CurveWarp.EditorTests.dll"
+test = Path("managed/EditorTests/bin") / os.getenv("CURVE_WARP_OUTPUT", milestone) / "Release/net9.0-windows/CurveWarp.EditorTests.dll"
 icc = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
 with Image.open(Path(data_dir) / "astronaut.png") as source:
     photo = np.asarray(source.convert("RGB"))
@@ -40,6 +40,16 @@ with tempfile.TemporaryDirectory(dir=build.parent, prefix="capture-") as folder:
         error = cv2.absdiff(reference, preview)
         print(f"Independent area reduction: max {error.max()}, mean {error.mean():.6f}", flush=True)
         assert error.max() <= (0 if scale == 1 else 1)
+        if milestone in ("M6d4", "M6e") and w < 2000:
+            raw = pixels.astype(np.uint16) * 128
+            raw.reshape(-1)[:32769] = np.arange(32769, dtype=np.uint16)
+            path16 = path.with_suffix(".raw16")
+            path16.write_bytes(raw.tobytes() + icc)
+            subprocess.run(["dotnet", test, "--capture16", str(w), str(h), path16], check=True, timeout=90)
+            high = ((raw.astype(np.uint32)*65535 + 16384)//32768).astype(np.uint16)
+            reduced = cv2.resize(high, (rw, rh), interpolation=cv2.INTER_AREA)
+            preview = np.fromfile(str(path16)+".preview", np.uint8).reshape(rh, rw, 3)
+            assert cv2.absdiff(((reduced.astype(np.uint32)+128)//257).astype(np.uint8), preview).max() <= 1
         del pixels
         if not args.managed_only:
             subprocess.run([build/"BridgeTest.exe", "--photo", str(w), str(h), path],

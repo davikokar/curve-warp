@@ -211,7 +211,7 @@ Right-press a visible line or anchor to open its menu immediately. This gesture 
 
 FR-UI-033, NFR-PERF-006/012/013/014, NFR-QUAL-001/003/014/015, AC-017. Append `-p:BaseOutputPath=bin/Inspection/` to the normal Release build for the separate executable at `managed/Desktop/bin/Inspection/Release/net9.0-windows/CurveWarp.Desktop.exe`.
 
-1. Press **100%** or zoom closer. The status changes from **Refining…** to **Full resolution**. At 100% each original image pixel occupies one physical display pixel. Higher magnification enlarges individual pixels.
+1. Press **100%** or **Ctrl+1**. The status changes from **Refining…** to **Full resolution**. At 100% each original image pixel occupies one physical display pixel. The command keeps the current center where possible, shifts the view inward near an edge and centers each dimension that fits. Wheel zoom stays anchored to the pointer. Higher magnification enlarges individual pixels.
 2. Hold **Ctrl+B** or **Hold to see original** to compare the same region. Ctrl+H hides curves and grid. During a drag or pan the fast preview returns. Release and pause to refine the new view. Ctrl+F fits the photograph again.
 3. The corrected crop uses the accepted map, including Approximate bends. Compare with the lossless PNG at 100%. JPEG compression, viewer color management and monitor presentation can affect comparisons. The screen still ignores embedded profiles. **Apply preview** continues to save the capped raster.
 

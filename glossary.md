@@ -126,7 +126,7 @@ Use these terms in the [PRD](docs/prd.md), user interface, code and tests. A can
 | Term | Meaning |
 |---|---|
 | Pixel | Addressable image sample. |
-| RGB16 | Three unsigned 16-bit channels per pixel. Standalone RGB16 PNG and TIFF use 0 to 65535 per channel. WPF calls the packed format Rgb48. |
+| RGB16 | Three unsigned 16-bit channels per pixel. Standalone RGB16 PNG and TIFF use 0 to 65535 per channel. WPF calls the packed format Rgb48. The CS6 filter uses 0 to 32768 in 16-bit words. See [CS6 sample conversion](docs/m6d4.md). |
 | Straight Alpha | Color is stored independently of opacity. A fully transparent pixel can retain hidden color. Also called unassociated alpha. |
 | Premultiplied Alpha | Color is multiplied by opacity. Filtering this associated color with the same weights as opacity prevents hidden colors from bleeding into visible edges. |
 | Native Depth | The original channel precision used for final sampling before conversion for display or JPEG. |
@@ -149,6 +149,7 @@ Use these terms in the [PRD](docs/prd.md), user interface, code and tests. A can
 | Active Channels | Planes exposed to a filter for the current operation. The count can differ from the document's full channel inventory. |
 | Photoshop Document | Image document open in the host. |
 | Active Layer | Currently selected layer targeted for processing. |
+| Editable Transparency | Photoshop supplies the active raster layer’s opacity as a writable plane after its color planes. A layer mask is a separate channel. |
 | Viewport | Visible part of the canvas. |
 | Overlay | Display-only graphics excluded from output. |
 | Editing Session | Working state of one photograph. Desktop can save it for resumption and export multiple results from it. A host session ends on Apply or Cancel. |

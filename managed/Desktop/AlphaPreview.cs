@@ -10,13 +10,25 @@ internal static class AlphaPreview
 {
     public static byte[] Create(BitmapFrame frame,int width,int height,bool high,CancellationToken token)
     {
-        int w=frame.PixelWidth,h=frame.PixelHeight,stride=checked(w*(high ? 8 : 4));
+        int w=frame.PixelWidth,h=frame.PixelHeight;
+        return Create(w,h,width,height,high,token,(top,lines,buffer,stride)=>
+            frame.CopyPixels(new Int32Rect(0,top,w,lines),buffer,stride,0));
+    }
+
+    internal static byte[] FromCapture(Array pixels,int w,int h,int width,int height,CancellationToken token) =>
+        Create(w,h,width,height,pixels is ushort[],token,(top,lines,buffer,stride)=>
+            Buffer.BlockCopy(pixels,top*stride,buffer,0,lines*stride));
+
+    private static byte[] Create(int w,int h,int width,int height,bool high,CancellationToken token,
+        Action<int,int,Array,int> read)
+    {
+        int stride=checked(w*(high ? 8 : 4));
         var result=new byte[width*height*4];
         if (width==w && height==h)
         {
-            if (!high) { frame.CopyPixels(result,stride,0); return result; }
+            if (!high) { read(0,h,result,stride); return result; }
             var words=new ushort[result.Length];
-            frame.CopyPixels(words,stride,0);
+            read(0,h,words,stride);
             Convert(words,result);
             return result;
         }
@@ -31,7 +43,7 @@ internal static class AlphaPreview
         {
             token.ThrowIfCancellationRequested();
             int lines=Math.Min(32,h-top);
-            frame.CopyPixels(new Int32Rect(0,top,w,lines),strip,stride,0);
+            read(top,lines,strip,stride);
             for (int y=top;y<top+lines;y++)
             {
                 var bytes=strip.AsSpan((y-top)*stride,stride);

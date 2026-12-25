@@ -43,7 +43,7 @@ public partial class Editor
 
     // A single serial worker owns the decoded source. Dropping this holder also
     // makes a cancelled decode unreachable when its worker exits.
-    private sealed class InspectionSource(Photo photo,byte[]? captured=null)
+    private sealed class InspectionSource(Photo photo,Array? captured=null)
     {
         public Photo Photo => photo;
         private volatile Array? cached=captured;
@@ -141,7 +141,7 @@ public partial class Editor
         bool antiAlias=AntiAlias.IsChecked==true;
         if (requestedDetail==(map,rect,method,antiAlias)) return;
         StopInspection(false);
-        var source=inspectionSource??=new(photo,capture?.Pixels);
+        var source=inspectionSource??=new(photo,capture?.Samples);
         requestedDetail=(map,rect,method,antiAlias);
         DetailStatus.Text="Refining…";
         var colors=Canvas.Colors;

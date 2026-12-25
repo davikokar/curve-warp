@@ -235,8 +235,21 @@ public partial class Editor : Window
         else Refresh();
     }
 
-    private void Actual(object sender,RoutedEventArgs e) =>
-        ZoomTo(Center,1/VisualTreeHelper.GetDpi(Canvas).DpiScaleX);
+    private void Actual(object sender,RoutedEventArgs e)
+    {
+        if (State==null || drag!=null || pan!=null) return;
+        var photo=State.Photo;
+        var view=Canvas.View.Zoom(Center,1/VisualTreeHelper.GetDpi(Canvas).DpiScaleX);
+        // Retain the inspected point unless it would expose avoidable blank space.
+        // Wheel zoom and free pan deliberately allow moving beyond the edges.
+        static double Place(double origin,double spare) =>
+            spare>=0 ? spare/2 : Math.Clamp(origin,spare,0);
+        fit=false;
+        Canvas.View=new(view.Scale,new(
+            Place(view.Origin.X,Canvas.ActualWidth-photo.Width*view.Scale),
+            Place(view.Origin.Y,Canvas.ActualHeight-photo.Height*view.Scale)));
+        Refresh();
+    }
 
     internal void ZoomTo(P pivot,double scale)
     {

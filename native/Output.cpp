@@ -8,7 +8,7 @@ bool Output::send(HANDLE process, HANDLE pipe, const CaptureInfo& info, int widt
     target.stride = info.stride;
     target.length = info.length;
     target.revision = 1;
-    target.bits = 24;
+    target.bits = (info.stride/width)*8;
     mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, target.length, NULL);
     if (!mapping || !DuplicateHandle(GetCurrentProcess(), mapping, process, &target.childView,
                                      FILE_MAP_WRITE, FALSE, 0)) return false;
@@ -19,6 +19,8 @@ bool Output::send(HANDLE process, HANDLE pipe, const CaptureInfo& info, int widt
 // Runs on the Photoshop selector thread, only after the writer exits successfully.
 static int16 transfer(FilterRecord& r, const Target& t, const BYTE* pixels, BYTE mode=1, bool* interrupted=NULL)
 {
+    const int bytes = r.depth/8, channels = captureChannels(r);
+    const VRect bounds = r.bigDocumentData->filterRect32;
     const int width = t.width, height = t.height;
     const int total = ((width + 255)/256) * ((height + 255)/256);
     int done = 0;
@@ -30,22 +32,25 @@ static int16 transfer(FilterRecord& r, const Target& t, const BYTE* pixels, BYTE
         for (int x = 0; x < width; x += 256)
         {
             const int cols = min(256, width-x), rows = min(256, height-y);
-            const VRect rect = { y, x, y+rows, x+cols };
-            for (int16 c = 0; c < 3; ++c)
+            const VRect rect = { bounds.top+y, bounds.left+x, bounds.top+y+rows, bounds.left+x+cols };
+            for (int16 c = 0; c < channels; ++c)
             {
                 if (r.abortProc && r.abortProc()) return userCanceledErr;
                 big.outRect32 = rect;
                 r.outLoPlane = r.outHiPlane = c;
                 int16 result = r.advanceState();
                 if (result) return result;
-                if (!r.outData || r.outRowBytes < cols || (r.outColumnBytes && r.outColumnBytes != 1) ||
+                if (!r.outData || r.outRowBytes < cols*bytes || (r.outColumnBytes && r.outColumnBytes != bytes) ||
                     memcmp(&big.outRect32, &rect, sizeof(rect)) || r.outLoPlane != c || r.outHiPlane != c)
                     return filterBadParameters;
                 for (int j = 0; j < rows; ++j)
                 {
                     BYTE* dst = static_cast<BYTE*>(r.outData) + size_t(j)*r.outRowBytes;
-                    const BYTE* src = pixels + (y+j)*t.stride + x*3 + c;
-                    for (int i = 0; i < cols; ++i) dst[i] = src[i*3];
+                    const BYTE* src = pixels + (y+j)*t.stride + (x*channels + c)*bytes;
+                    if (bytes == 1)
+                        for (int i = 0; i < cols; ++i) dst[i] = src[i*channels];
+                    else
+                        for (int i = 0; i < cols; ++i) memcpy(dst+2*i,src+2*channels*i,2);
                 }
             }
             ++done;
@@ -67,9 +72,13 @@ int16 Output::publish(FilterRecord& r, HANDLE input, BYTE mode)
 #else
     if (mode < 1 || mode > 4) return filterBadParameters;
 #endif
-    if (!canTransfer(r) || r.depth != 8 ||
-        r.bigDocumentData->imageSize32.h != int(target.width) ||
-        r.bigDocumentData->imageSize32.v != int(target.height)) return filterBadParameters;
+    if (!validTarget(r)) return filterBadParameters;
+    const VRect box = r.bigDocumentData->filterRect32;
+    if (target.bits != DWORD(captureChannels(r)*r.depth) ||
+        target.stride != target.width*(target.bits/8) ||
+        UINT64(target.stride)*target.height != target.length ||
+        box.right-box.left != int(target.width) ||
+        box.bottom-box.top != int(target.height)) return filterBadParameters;
     const BYTE* dst = static_cast<const BYTE*>(MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, target.length));
     if (!dst) return memFullErr;
     int16 result = filterBadParameters;
@@ -77,7 +86,21 @@ int16 Output::publish(FilterRecord& r, HANDLE input, BYTE mode)
     BYTE actual[32];
     if (r.abortProc && r.abortProc()) result = userCanceledErr;
     else if (captureDigest(dst,target.length,actual) && !memcmp(actual,digest,sizeof(actual)))
-        result = transfer(r,target,dst);
+    {
+        // Reject out-of-range words before the first Photoshop write, even with a valid digest.
+        bool valid = true;
+        if (r.depth == 16)
+        {
+            const uint16* words = reinterpret_cast<const uint16*>(dst);
+            for (DWORD i=0; i<target.length/2; ++i)
+            {
+                if (words[i] > 32768) { valid = false; break; }
+                if (!(i % 524288) && r.abortProc && r.abortProc())
+                { result = userCanceledErr; valid = false; break; }
+            }
+        }
+        if (valid) result = transfer(r,target,dst);
+    }
 #else
     const BYTE* src = static_cast<const BYTE*>(MapViewOfFile(input, FILE_MAP_READ, 0, 0, target.length));
     if (!src) result = memFullErr;

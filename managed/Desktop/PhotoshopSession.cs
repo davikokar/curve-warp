@@ -38,7 +38,9 @@ internal static class PhotoshopSession
             int planes=BitConverter.ToInt32(data,12),depth=BitConverter.ToInt32(data,16);
             nint owner=(nint)BitConverter.ToInt64(data,24);
             if (output!=data.AsSpan(0,4).SequenceEqual("CW03"u8)) throw new InvalidDataException();
-            if (apply!=data.AsSpan(0,4).SequenceEqual("CW04"u8)) throw new InvalidDataException();
+            bool layers=data.AsSpan(0,4).SequenceEqual("CW06"u8);
+            bool extended=layers || data.AsSpan(0,4).SequenceEqual("CW05"u8);
+            if (apply!=(extended || data.AsSpan(0,4).SequenceEqual("CW04"u8))) throw new InvalidDataException();
             bool capture=apply || output || data.AsSpan(0,4).SequenceEqual("CW02"u8);
             if ((!capture && !data.AsSpan(0,4).SequenceEqual("CW01"u8)) || width<=0 || height<=0 ||
                 planes is <1 or >32767 || depth is not (8 or 16) || BitConverter.ToUInt32(data,20)!=host ||
@@ -50,20 +52,20 @@ internal static class PhotoshopSession
             byte[] target=new byte[48];
             if (capture)
             {
-                if (planes!=3 || depth!=8) throw new InvalidDataException();
+                if ((planes!=3 && !(layers && planes==4)) || (depth!=8 && !extended)) throw new InvalidDataException();
                 byte[] descriptor=new byte[56];
                 await pipe.ReadExactlyAsync(descriptor,startup.Token);
-                var input=await Task.Run(()=>RgbCapture.Read(width,height,descriptor,startup.Token),startup.Token);
+                var input=await Task.Run(()=>RgbCapture.Read(width,height,descriptor,startup.Token,depth,planes),startup.Token);
                 editor=new Editor(input,edit);
                 if (output || apply)
                 {
                     await pipe.ReadExactlyAsync(target,startup.Token);
                     if (new Guid(target.AsSpan(0,16))!=id || BitConverter.ToInt64(target,16)==0 ||
                         BitConverter.ToInt32(target,24)!=width || BitConverter.ToInt32(target,28)!=height ||
-                        BitConverter.ToInt32(target,32)!=width*3 || BitConverter.ToInt32(target,36)!=input.Pixels.Length ||
-                        BitConverter.ToInt32(target,40)!=1 || BitConverter.ToInt32(target,44)!=24)
-                        throw new InvalidDataException("Invalid RGB8 output target.");
-                    if (apply) editor.EnableApply(pipe,target);
+                        BitConverter.ToInt32(target,32)!=width*planes*(depth/8) || BitConverter.ToInt32(target,36)!=input.ByteCount ||
+                        BitConverter.ToInt32(target,40)!=1 || BitConverter.ToInt32(target,44)!=depth*planes)
+                        throw new InvalidDataException("Invalid RGB output target.");
+                    if (apply) editor.EnableApply(pipe,target,extended,layers);
                     else
                     {
                         source=input;
@@ -78,7 +80,7 @@ internal static class PhotoshopSession
             editor.Closed+=(_,_)=>closed.TrySetResult();
             editor.Show();
             editor.Activate();
-            await pipe.WriteAsync(apply ? "CW04R"u8.ToArray() : output ? "CW03R"u8.ToArray() : capture ? "CW02R"u8.ToArray() : "CW01R"u8.ToArray(),startup.Token);
+            await pipe.WriteAsync(layers ? "CW06R"u8.ToArray() : extended ? "CW05R"u8.ToArray() : apply ? "CW04R"u8.ToArray() : output ? "CW03R"u8.ToArray() : capture ? "CW02R"u8.ToArray() : "CW01R"u8.ToArray(),startup.Token);
             byte[] command=new byte[1];
             var incoming=pipe.ReadAsync(command.AsMemory()).AsTask();
             if (await Task.WhenAny(closed.Task,incoming)==incoming)

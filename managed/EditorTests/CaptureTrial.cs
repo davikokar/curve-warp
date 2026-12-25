@@ -24,10 +24,11 @@ internal static class CaptureTrial
         task.GetAwaiter().GetResult();
     }
 
-    public static void Run(int width,int height,string path)
+    public static void Run(int width,int height,string path,int depth)
     {
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
-        int length=checked(3*width*height);
+        int bytes=depth/8;
+        int length=checked(3*width*height*bytes);
         using var file=File.OpenRead(path);
         int profileSize=checked((int)file.Length-length);
         var digest=SHA256.HashData(file);
@@ -39,12 +40,12 @@ internal static class CaptureTrial
             var handle=source.SafeMemoryMappedFileHandle;
             BitConverter.GetBytes(handle.DangerousGetHandle().ToInt64()).CopyTo(header,0);
             handle.SetHandleAsInvalid(); // Read takes sole ownership.
-            BitConverter.GetBytes(width*3).CopyTo(header,8);
+            BitConverter.GetBytes(width*3*bytes).CopyTo(header,8);
             BitConverter.GetBytes(length).CopyTo(header,12);
             BitConverter.GetBytes(profileSize).CopyTo(header,16);
             digest.CopyTo(header,24);
             if (corrupt>=0) header[corrupt]^=1;
-            return RgbCapture.Read(width,height,header,token);
+            return RgbCapture.Read(width,height,header,token,depth);
         }
         if (width<2000)
         {
@@ -85,18 +86,26 @@ internal static class CaptureTrial
             Wait(window.InspectionPending);
             var frame=window.Canvas.Detail ?? throw new Exception("Missing detail "+window.DetailStatus.ToolTip);
             var rect=frame.Bounds;
-            Check(ReferenceEquals(window.InspectionPixels,capture.Pixels) && frame.Original==frame.Corrected,
+            Check(ReferenceEquals(window.InspectionPixels,capture.Samples) && frame.Original==frame.Corrected,
                 "Inspection must reuse the capture");
             int stride=rect.Width*3;
             var actual=new byte[rect.Height*stride];
-            var expected=new byte[actual.Length];
+            var expected=new byte[actual.Length*bytes];
             frame.Corrected.CopyPixels(actual,stride,0);
             for (int y=0;y<rect.Height;y++)
             {
-                file.Position=((rect.Y+y)*width+rect.X)*3;
-                file.ReadExactly(expected.AsSpan(y*stride,stride));
+                file.Position=((rect.Y+y)*width+rect.X)*3*bytes;
+                file.ReadExactly(expected.AsSpan(y*stride*bytes,stride*bytes));
             }
-            Check(actual.SequenceEqual(managed ? transform.Convert(expected,false) : expected),"ROI sample mismatch");
+            byte[] rgb;
+            if (depth==16)
+            {
+                var words=new ushort[actual.Length];
+                for (int i=0;i<words.Length;i++) words[i]=RgbCapture.Expand(BitConverter.ToUInt16(expected,2*i));
+                rgb=managed ? transform.Convert(words,false) : PhotoExport.ToRgb8(words,default);
+            }
+            else rgb=managed ? transform.Convert(expected,false) : expected;
+            Check(actual.SequenceEqual(rgb),"ROI sample mismatch");
         }
         Inspect(true);
         window.ColorButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -109,7 +118,13 @@ internal static class CaptureTrial
         window.ReturnToHost.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if (width==1537) EditPreview(capture);
         using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        hash.AppendData(capture.Pixels);
+        if (capture.Samples is ushort[] high)
+        {
+            var raw=new byte[length];
+            for (int i=0;i<high.Length;i++) BitConverter.TryWriteBytes(raw.AsSpan(2*i),RgbCapture.Pack(high[i]));
+            hash.AppendData(raw);
+        }
+        else hash.AppendData(capture.Pixels);
         hash.AppendData(capture.Profile);
         Check(hash.GetHashAndReset().SequenceEqual(digest),"Original changed");
         Console.WriteLine($"PASS capture, ICC, identity, four inspection crops and source reuse. Test peak {Process.GetCurrentProcess().PeakWorkingSet64/1048576.0:F1} MiB");
@@ -118,10 +133,10 @@ internal static class CaptureTrial
     private static void RenderFailures(RgbCapture capture,CurveWarp.Editing.Session state)
     {
         var photo=capture.Photo;
-        using var output=MemoryMappedFile.CreateNew(null,capture.Pixels.Length);
+        using var output=MemoryMappedFile.CreateNew(null,capture.ByteCount);
         byte[] target=new byte[48];
         BitConverter.GetBytes(output.SafeMemoryMappedFileHandle.DangerousGetHandle().ToInt64()).CopyTo(target,16);
-        int[] fields=[photo.Width,photo.Height,photo.Width*3,capture.Pixels.Length,1,24];
+        int[] fields=[photo.Width,photo.Height,photo.Width*3*(photo.Depth/8),capture.ByteCount,1,photo.Depth*3];
         Buffer.BlockCopy(fields,0,target,24,24);
         byte[] Render(long memory,Action<int> progress,CancellationToken token=default) =>
             HostRender.Write(capture,state,target,CurveWarp.Imaging.Interpolation.Mitchell,true,memory,progress,token);
@@ -141,13 +156,22 @@ internal static class CaptureTrial
         }
         catch (OperationCanceledException) { Check(last is >0 and <100,"Must cancel mid-strip sequence"); }
         var packet=Render(PhotoExport.Available(),p=>last=p);
-        using var stream=output.CreateViewStream(0,capture.Pixels.Length,MemoryMappedFileAccess.Read);
+        using var stream=output.CreateViewStream(0,capture.ByteCount,MemoryMappedFileAccess.Read);
         Check(last==100 && packet[0]=='P' && target.AsSpan().SequenceEqual(packet.AsSpan(1,48)) &&
               SHA256.HashData(stream).AsSpan().SequenceEqual(packet.AsSpan(49)),"Render completion");
         stream.Position=0;
-        byte[] actual=new byte[capture.Pixels.Length];
+        byte[] actual=new byte[capture.ByteCount];
         stream.ReadExactly(actual);
-        var expected=CurveWarp.Imaging.FinalRenderer.Render(state.Map,capture.Pixels,
+        byte[] expected;
+        if (capture.Samples is ushort[] words)
+        {
+            var rendered=CurveWarp.Imaging.FinalRenderer.Render(state.Map,words,
+                method:CurveWarp.Imaging.Interpolation.Mitchell);
+            expected=new byte[actual.Length];
+            for (int i=0;i<rendered.Length;i++)
+                BitConverter.TryWriteBytes(expected.AsSpan(2*i),RgbCapture.Pack(rendered[i]));
+        }
+        else expected=CurveWarp.Imaging.FinalRenderer.Render(state.Map,capture.Pixels,
             method:CurveWarp.Imaging.Interpolation.Mitchell);
         Check(expected.SequenceEqual(actual),"Strip boundaries differ from the full frame");
         Console.WriteLine("PASS low memory, bad target, partial cancellation, retry, digest and full-frame parity.");
@@ -206,7 +230,7 @@ internal static class CaptureTrial
         Press(window.ActualButton);
         Wait(window.ColorsPending);
         Wait(window.InspectionPending);
-        Check(ReferenceEquals(window.InspectionPixels,capture.Pixels) &&
+        Check(ReferenceEquals(window.InspectionPixels,capture.Samples) &&
               canvas.Detail is { Baseline:not null } detail && detail.Corrected!=detail.Original,
               "Edited inspection must use the original capture");
         RenderFailures(capture,moved);

@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -11,6 +12,15 @@ using P=CurveWarp.Geometry.Point;
 // Runs only in the isolated EditorTests executable beside a simulated filter.
 internal static class ApplyTrial
 {
+    private sealed record Reference(Trace Source,Trace Target,Interpolation Method,bool AntiAlias);
+
+    internal static void ExportReference()
+    {
+        var edit=JsonSerializer.Deserialize<Reference>(File.ReadAllBytes("edit.json"))!;
+        var desktop=new Session(PhotoFile.Load("original.png")).Bind(edit.Source).Edit(0,edit.Target);
+        PhotoExport.Save(desktop,"reference.png",default,_=>{},edit.Method,edit.AntiAlias);
+    }
+
     private static void Check(bool ok,string message)
     {
         if (!ok) throw new InvalidOperationException(message);
@@ -44,6 +54,12 @@ internal static class ApplyTrial
             b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         }
         Check(!apply.IsEnabled && !window.DiagnosticTools.IsVisible && !window.FullExport.IsEnabled,"Host boundary");
+        if (w<2000)
+        {
+            await window.ColorsPending;
+            await ZoomTrial.Run(window);
+            Check(!apply.IsEnabled,"Zoom must not enable Apply");
+        }
         async Task Bind(double y,bool protect)
         {
             window.AddAnchor(new(w*.2,y));
@@ -52,6 +68,18 @@ internal static class ApplyTrial
             Press(protect ? window.Guard : window.BindButton);
             await window.Pending;
             Check(!apply.IsEnabled && canvas.State!.Map.Identity,"Binding must be identity");
+        }
+        if (photo.Depth==16 && w<2000)
+        {
+            for (int i=0;i<=32768;i++)
+                Check(RgbCapture.Pack(RgbCapture.Expand((ushort)i))==i,"Host identity");
+            try { RgbCapture.Expand(32769); throw new Exception("Invalid word accepted"); }
+            catch (InvalidDataException) {}
+            await window.ColorsPending;
+            Check(window.ViewShortcut(Key.D1,ModifierKeys.Control),"Actual size");
+            await window.InspectionPending;
+            Check(window.InspectionPixels is ushort[] && canvas.Detail!=null,"Missing native depth inspection");
+            Check(window.ViewShortcut(Key.F,ModifierKeys.Control),"Fit");
         }
         if (w==1537)
         {
@@ -85,8 +113,19 @@ internal static class ApplyTrial
         }
         var method=(Interpolation)window.MethodPicker.SelectedIndex;
         bool aa=window.AntiAlias.IsChecked==true;
+        // The repeat trial measures the host alone. Replay its exact edit after both exits.
+        if (Environment.GetEnvironmentVariable("CURVE_WARP_TEST_REAPPLY")=="1")
+        {
+            var feature=state.Features.Single();
+            Check(photo.Depth==16 && !feature.Protected,"Expected one RGB16 correction");
+            var edit=new Reference(feature.SourcePath,feature.Path,method,aa);
+            File.WriteAllBytes("edit.json",JsonSerializer.SerializeToUtf8Bytes(edit));
+            Press(apply);
+            return;
+        }
         // Recreate the same correction using the file workflow and export a lossless reference.
         var desktop=new Session(PhotoFile.Load("original.png"));
+        Check(desktop.Photo.Depth==photo.Depth,"Wrong Photoshop capture depth");
         foreach (var feature in state.Features) desktop=desktop.Bind(feature.SourcePath,feature.Protected);
         int index=state.Features.Length-1;
         desktop=desktop.Edit(index,state.Features[index].Path);

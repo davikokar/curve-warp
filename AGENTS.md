@@ -54,6 +54,10 @@ Run `native\build.cmd test` from the root on the [verified PoC A setup](docs/poc
 
 Run `native\build.cmd M6b2 test` and `python benchmarks/rollback.py` on an interactive Windows desktop for the [M6b.2 diagnostic](docs/m6b2.md). Only an authorized CS6 trial can establish rollback. Use disposable fixtures exclusively.
 
+For [M6d.4](docs/m6d4.md), substitute M6d4 in the M6d.3 commands and keep both environment variables set for the RGB8 and RGB16 trials. Use the CS6 baseline for exact rollback comparisons. Preserve the verified M6d.3 package outside plug-in discovery.
+
+For [M6e](docs/m6e.md), use M6e for the Release output, native build and both benchmark environment variables. Run apply.py with and without --layers, bridge.py and capture.py. Keep the M6d.4 backup outside plug-in discovery. Live layer isolation and rollback need disposable CS6 documents.
+
 For [M6d.3](docs/m6d3.md), substitute M6d3 in the M6c.2 build and test commands. Run `python benchmarks/apply.py --large` for simulated Apply versus lossless Desktop output. Run the Desktop depth, transparency, anti-alias and large-image suites with `CURVE_WARP_OUTPUT=M6d3`. Preserve the verified M6d.2 backup. Test live Apply on disposable copies only.
 
 For [M6d.2](docs/m6d2.md), use the M6c.2 commands below with M6d2 throughout. The simulated host exercises real WPF output controls and injected faults. Live diagnostic buttons write pixels. Keep M6c.2 and M6d.1 backups outside plug-in discovery.

@@ -187,7 +187,7 @@ struct Bridge
 #ifdef RGB_CAPTURE
             if (!capture.send(process, pipe))
             {
-                error(L"Could not share the read-only RGB8 capture.");
+                error(L"Could not share the read-only RGB capture.");
                 return;
             }
 #endif
@@ -360,23 +360,38 @@ extern "C" __declspec(dllexport) void PluginMain(int16 selector, FilterRecordPtr
     b.image = packet;
 #ifdef RGB_CAPTURE
 #ifdef RGB_APPLY
+#ifdef ACTIVE_LAYER
+    b.image.version[3] = '6';
+#elif defined(RGB16_APPLY)
+    b.image.version[3] = '5';
+#else
     b.image.version[3] = '4';
+#endif
 #elif defined(RGB_OUTPUT)
     b.image.version[3] = '3';
 #else
     b.image.version[3] = '2';
 #endif
     const wchar_t* reason = NULL;
+#ifdef ACTIVE_LAYER
+    if (!big) return;
+    const VRect bounds = big->filterRect32;
+#endif
     *result = b.capture.read(*r, reason);
     if (*result)
     {
         if (reason && *result != userCanceledErr)
         {
-            MessageBoxW(owner, reason, L"Curve Warp - RGB8 inspection", MB_OK | MB_ICONINFORMATION);
+            MessageBoxW(owner, reason, L"Curve Warp - RGB inspection", MB_OK | MB_ICONINFORMATION);
             *result = userCanceledErr;
         }
         return;
     }
+#ifdef ACTIVE_LAYER
+    b.image.width = bounds.right-bounds.left;
+    b.image.height = bounds.bottom-bounds.top;
+    b.image.planes = captureChannels(*r);
+#endif
     *result = paramErr;
 #endif
     b.abort = r->abortProc;
@@ -386,6 +401,11 @@ extern "C" __declspec(dllexport) void PluginMain(int16 selector, FilterRecordPtr
 #ifdef RGB_OUTPUT
     if (action == IDOK)
     {
+#ifdef ACTIVE_LAYER
+        // Output::publish revalidates the target, including the current layer locks.
+        if (!r->bigDocumentData || memcmp(&bounds,&r->bigDocumentData->filterRect32,sizeof(bounds)) ||
+            b.image.planes!=captureChannels(*r) || b.image.depth!=r->depth) return;
+#endif
         *result = b.output.publish(*r, b.capture.mapping, b.reply[5]);
 #ifndef RGB_APPLY
         if (b.output.interrupted)

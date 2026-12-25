@@ -9,7 +9,7 @@ Curve Warp Desktop and Curve Warp for Photoshop are supported products. They sha
 | Product | Verified today | Still open |
 |---|---|---|
 | Curve Warp Desktop | [Standalone editor](editor.md) with local file input, curve editing, session replay, full-resolution export, ICC display, RGB16 and transparency trials | Independent packaging, clean-machine acceptance without Adobe software, installation lifecycle and user documentation |
-| Curve Warp for Photoshop | [RGB8 capture](m6c1.md), [preview editing](m6c2.md), [native rollback](m6d1.md), [editor output diagnostics](m6d2.md) and [photographic Apply](m6d3.md) in CS6 x64 | RGB16 editing and output, active layers and transparency |
+| Curve Warp for Photoshop | [RGB8 capture](m6c1.md), [preview editing](m6c2.md), [native rollback](m6d1.md), [editor output diagnostics](m6d2.md) and photographic Apply for [RGB8](m6d3.md) and [RGB16](m6d4.md) in CS6 x64 | Active layers and transparency |
 
 M6d.3 matched lossless Desktop output in a simulated host up to 45 MP. Live CS6 trials on four disposable RGB8 documents verified visual Apply, single-step Undo with exact pixel restoration and profile preservation. Both large photographs passed render cancellation and retry. Two additional live CS6 corrections matched Desktop across all 5,638,170 RGB samples on untagged and sRGB inputs.
 
@@ -18,8 +18,8 @@ M6d.3 matched lossless Desktop output in a simulated host up to 45 MP. Live CS6 
 | Milestone | Product focus | Evidence needed to finish |
 |---|---|---|
 | [M6d.3](m6d3.md) · Passed | Photoshop RGB8 photographic Apply | Matched live and Desktop output, ICC, unchanged regions, single Undo, cancellation, failure recovery and large-photo trials recorded |
-| M6d.4 | Photoshop RGB16 | Validate native-depth capture, preview and corrected output against Photoshop round-trip controls. Account for CS6 rounding separately from Desktop file precision |
-| M6e | Photoshop active layer and transparency | Verify targeted layer changes, alpha and untouched layers. Confirm rollback and document unsupported masks and selections |
+| [M6d.4](m6d4.md) · Passed | Photoshop RGB16 | Live Apply matched Desktop after CS6 rounding. Exact Undo, ICC, zoom and 45 MP reopen verified |
+| [M6e](m6e.md) · Live verification pending | Photoshop active layer and transparency | Verify targeted layer changes, alpha and untouched layers. Confirm rollback and document unsupported masks and selections |
 | M7 | Desktop as an independent application | On a Windows x64 machine without Photoshop, Adobe SDK or checkout, run the complete Desktop workflow offline. Open a file, edit, save and reopen a session, export, cancel and retry. Document supported formats, runtime prerequisites and limitations |
 | M8 | Shared interface and usability | Check common tools, shortcuts, inspection and history in both products. Distinguish saving edits, exporting files and applying to the active document |
 | M9 | Packaging and release | Verify independent installation, upgrade, coexistence and removal. Preserve user files and the other product. Record compatibility, licensing, regression and recovery results for each package |

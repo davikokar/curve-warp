@@ -610,14 +610,36 @@ static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        if (args is ["--apply-reference"])
+        {
+            ApplyTrial.ExportReference();
+            return;
+        }
+        if (args is ["--zoom",var zoomFile])
+        {
+            Queue();
+            var photo=PhotoFile.Load(zoomFile);
+            var window=new Editor();
+            var panel=(System.Windows.FrameworkElement)window.Content;
+            panel.Measure(new(1100,720));
+            panel.Arrange(new(0,0,1100,720));
+            window.SetPhoto(new(photo),PhotoFile.Bitmap(photo,photo.Original),zoomFile);
+            var trial=ZoomTrial.Run(window);
+            var frame=new DispatcherFrame();
+            trial.ContinueWith(_=>window.Dispatcher.BeginInvoke(()=>frame.Continue=false));
+            Dispatcher.PushFrame(frame);
+            trial.GetAwaiter().GetResult();
+            window.Close();
+            return;
+        }
         if (args is ["--photoshop",_,_,"--apply"])
         {
             Environment.ExitCode=ApplyTrial.Run(args);
             return;
         }
-        if (args is ["--capture",var w,var h,var raw])
+        if (args is ["--capture" or "--capture16",var w,var h,var raw])
         {
-            CaptureTrial.Run(int.Parse(w),int.Parse(h),raw);
+            CaptureTrial.Run(int.Parse(w),int.Parse(h),raw,args[0]=="--capture16" ? 16 : 8);
             return;
         }
         if (args is ["--replay",var archive,var sourcePath,var referencePath])

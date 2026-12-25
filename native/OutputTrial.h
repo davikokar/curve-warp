@@ -72,14 +72,21 @@ static void verifyPlane()
 #ifdef RGB_APPLY
             if (trial==PhotoApply)
             {
-                returned[(y*width+x)*3+plane]=tile[(y-last.top)*259+x-last.left];
+                memcpy(returned+((y*width+x)*channels+plane)*bytes,tile+((y-last.top)*259+x-last.left)*bytes,bytes);
                 continue;
             }
 #endif
+            if (bytes==2)
+            {
+                uint16 value;
+                memcpy(&value,tile+2*((y-last.top)*259+x-last.left),2);
+                assert(value==wordSample(x,y,plane));
+                continue;
+            }
             BYTE v = sample(x,y,plane);
             assert(tile[(y-last.top)*259+x-last.left]==(trial==CopyOutput ? v : 255-v));
         }
-        assert(tile[(y-last.top)*259+last.right-last.left]==0xCD);
+        assert(tile[((y-last.top)*259+last.right-last.left)*bytes]==0xCD);
     }
 }
 
@@ -89,22 +96,22 @@ static OSErr MACPASCAL outputAdvance()
     if (!r.bigDocumentData->outRect32.right) return advance();
     assert(!r.bigDocumentData->inRect32.right && !r.bigDocumentData->maskRect32.right);
     verifyPlane();
-    last = r.bigDocumentData->outRect32;
+    last = localRect(r.bigDocumentData->outRect32);
     int across = (width+255)/256;
-    int x = writes/3%across*256, y = writes/3/across*256;
+    int x = writes/channels%across*256, y = writes/channels/across*256;
     assert(last.left==x && last.top==y && last.right==min(width,x+256) && last.bottom==min(height,y+256));
-    plane = writes%3;
+    plane = writes%channels;
     assert(r.outLoPlane==plane && r.outHiPlane==plane);
     memset(tile,0xCD,sizeof(tile));
     r.outData = tile;
-    r.outRowBytes = 259;
-    r.outColumnBytes = 1;
+    r.outRowBytes = 259*bytes;
+    r.outColumnBytes = bytes;
     if (++writes==5)
     {
         if (badOutput==1) return memFullErr;
         if (badOutput==2) r.outData = NULL;
         if (badOutput==3) r.outRowBytes = 1;
-        if (badOutput==4) r.outColumnBytes = 2;
+        if (badOutput==4) r.outColumnBytes = 7;
         if (badOutput==5) ++r.bigDocumentData->outRect32.left;
     }
     return noErr;
@@ -113,7 +120,7 @@ static OSErr MACPASCAL outputAdvance()
 static void MACPASCAL outputProgress(int32 done, int32 total)
 {
     if (!writes) progress(done,total);
-    else assert(done*3==writes && total*3==expectedRequests());
+    else assert(done*channels==writes && total*channels==expectedRequests());
 }
 
 static Boolean MACPASCAL outputAbort() { return badOutput==6 && writes==4; }
@@ -130,6 +137,7 @@ static void outputFailures()
         const wchar_t* reason;
         assert(input.read(r,reason)==noErr);
         Output out = {};
+        out.target.bits = bytes*channels*8;
         out.target.width = width;
         out.target.height = height;
         out.target.stride = input.info.stride;
@@ -141,6 +149,18 @@ static void outputFailures()
         r.progressProc = outputProgress;
 #ifdef RGB_APPLY
         memcpy(out.digest,input.info.digest,sizeof(out.digest));
+#ifdef ACTIVE_LAYER
+        if (channels==4)
+        {
+            assert(lockReads==1);
+            layerLocks=propTargetLayerLockTransparency;
+            assert(out.publish(r,NULL,'P')==filterBadParameters && !writes && lockReads==2);
+            layerLocks=0;
+            failLockRead=true;
+            assert(out.publish(r,NULL,'P')==filterBadParameters && !writes && lockReads==3);
+            failLockRead=false;
+        }
+#endif
         int16 result = out.publish(r,NULL,'P');
 #else
         int16 result = out.publish(r,input.mapping,1);

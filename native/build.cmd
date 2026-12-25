@@ -15,6 +15,8 @@ if /i "%~1"=="M6c1" goto bridge
 if /i "%~1"=="M6c2" goto bridge
 if /i "%~1"=="M6d2" goto bridge
 if /i "%~1"=="M6d3" goto bridge
+if /i "%~1"=="M6d4" goto bridge
+if /i "%~1"=="M6e" goto bridge
 if not exist build\x64 mkdir build\x64
 cd build\x64 || goto fail
 "%SDK%\samplecode\resources\Cnvtpipl.exe" ..\..\native\CurveWarp.r CurveWarp.rc || goto fail
@@ -47,15 +49,21 @@ if /i "%~1"=="M6c1" set "MILESTONE=M6c1"
 if /i "%~1"=="M6c2" set "MILESTONE=M6c2"
 if /i "%~1"=="M6d2" set "MILESTONE=M6d2"
 if /i "%~1"=="M6d3" set "MILESTONE=M6d3"
+if /i "%~1"=="M6d4" set "MILESTONE=M6d4"
+if /i "%~1"=="M6e" set "MILESTONE=M6e"
 if not exist build\%MILESTONE%\x64 mkdir build\%MILESTONE%\x64
 cd build\%MILESTONE%\x64 || goto fail
 set "SRC=..\..\..\native"
 set "CAPTURE="
+set "RESOURCE=CurveWarp"
+if "%MILESTONE%"=="M6e" set "RESOURCE=M6e"
 if not "%MILESTONE%"=="M6b1" set "CAPTURE=/DRGB_CAPTURE %SRC%\Capture.cpp %SRC%\Transfer.cpp bcrypt.lib"
 if "%MILESTONE%"=="M6c2" set "CAPTURE=/DRGB_EDIT %CAPTURE%"
 if "%MILESTONE%"=="M6d3" set "CAPTURE=/DRGB_APPLY /DRGB_EDIT /DRGB_OUTPUT %CAPTURE% %SRC%\Output.cpp"
+if "%MILESTONE%"=="M6d4" set "CAPTURE=/DRGB16_APPLY /DRGB_APPLY /DRGB_EDIT /DRGB_OUTPUT %CAPTURE% %SRC%\Output.cpp"
+if "%MILESTONE%"=="M6e" set "CAPTURE=/DACTIVE_LAYER /DRGB16_APPLY /DRGB_APPLY /DRGB_EDIT /DRGB_OUTPUT %CAPTURE% %SRC%\Output.cpp"
 if "%MILESTONE%"=="M6d2" set "CAPTURE=/DRGB_EDIT /DRGB_OUTPUT %CAPTURE% %SRC%\Output.cpp"
-"%SDK%\samplecode\resources\Cnvtpipl.exe" %SRC%\CurveWarp.r CurveWarp.rc || goto fail
+"%SDK%\samplecode\resources\Cnvtpipl.exe" %SRC%\%RESOURCE%.r CurveWarp.rc || goto fail
 rc /nologo CurveWarp.rc || goto fail
 rc /nologo /fo Bridge.res %SRC%\Bridge.rc || goto fail
 cl /nologo /W4 /MT /O2 /DWIN32 /LD %CAPTURE% %SRC%\Bridge.cpp CurveWarp.res Bridge.res user32.lib ole32.lib advapi32.lib /link /MACHINE:X64 /OUT:CurveWarp.8bf || goto fail

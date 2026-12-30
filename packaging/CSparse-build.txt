@@ -1,0 +1,34 @@
+Rebuilding CSparse.NET 4.4.1 for Curve Warp
+
+This folder contains the unmodified upstream source ZIP from
+https://codeload.github.com/wo80/CSparse.NET/zip/c05df7b5da65314ed01f42c62f93808cf4781902
+Source ZIP SHA-256
+BD88293734FF41E02F30EA856BFBBC85B22EF063A7DBAF80E44C87B3EB6DB792
+The application uses the net10.0 assembly from NuGet CSparse 4.4.1.
+The package records the same repository revision. The archive includes
+the solution, library project, resources, tests, README and license.
+
+Use a .NET 10 SDK. The tested SDK was 10.0.405 on Windows x64.
+Extract the notice package. Open PowerShell in its Source folder.
+Use a fresh directory for each build. No external NuGet packages are
+needed for this target. These commands build the library alone.
+
+$rev = 'c05df7b5da65314ed01f42c62f93808cf4781902'
+Expand-Archive "CSparse-$rev.zip" -DestinationPath .\src
+Set-Location ".\src\CSparse.NET-$rev"
+New-Item -ItemType Directory empty-feed
+dotnet build CSparse/CSparse.csproj -c Release -p:TargetFrameworks=net10.0 --source ./empty-feed
+
+The output is CSparse/bin/Release/net10.0/CSparse.dll. Local builds can
+differ in file hash from the official package. Keep the assembly name,
+version 4.4.1.0 and public API compatible. Use a trusted build.
+
+To try a replacement, work in a writable copy of the product. Close the
+editor and the host before changing files. Preserve the original DLL
+outside the program and plug-in directories. Replace only CSparse.dll
+at the relative path given in NOTICE.txt. Restart the application, bind
+and straighten a curve on a disposable photograph, then export or Apply.
+To restore, close the applications and copy the original DLL back.
+Verify its SHA-256 against NOTICE.txt. Official package verification
+checks original files and will report a locally modified DLL as changed.
+An upgrade or repair may reinstall the original file.

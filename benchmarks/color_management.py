@@ -54,7 +54,7 @@ with (folder / "cases.txt").open("w") as f:
             Image.fromarray(pixels).save(folder / name, icc_profile=icc)
         print(name, target, sep="|", file=f)
 
-binary = Path("managed/EditorTests/bin") / os.environ.get("CURVE_WARP_OUTPUT", "") / "Release/net9.0-windows"
+binary = Path("managed/EditorTests/bin") / os.environ.get("CURVE_WARP_OUTPUT", "") / "Release/net10.0-windows"
 subprocess.run(["dotnet", binary / "CurveWarp.EditorTests.dll",
                 "--color", folder], check=True)
 for name, pixels, icc, target in cases:

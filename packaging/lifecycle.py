@@ -1,4 +1,5 @@
 """Windows-only internal lifecycle exercise. No real deployment path is accepted."""
+import argparse
 import ctypes
 from ctypes import wintypes
 import json
@@ -22,12 +23,16 @@ class Interrupted(Exception):
     pass
 
 
-def trial():
-    root = scratch()
+def trial(previous, candidate):
+    native_only = candidate == "M9.3.3"
+    desktop_version = previous if native_only else candidate
+    root = scratch(candidate)
     print("Disposable root", root, flush=True)
-    origins = provenance()
-    kits = {(v, p): package(root, v, p, origins)
-            for v in ("M9.1", "M9.2") for p in FOLDERS}
+    kits = {}
+    for version in (previous, candidate):
+        origins = provenance(version)
+        for product in ([PLUGIN] if native_only and version == candidate else FOLDERS):
+            kits[version, product] = package(root, version, product, origins)
     work = root / "Saved work"
     work.mkdir()
     targets = {DESKTOP: root / "Programs/Curve Warp Desktop",
@@ -124,7 +129,7 @@ def trial():
         if handle == wintypes.HANDLE(-1).value:
             raise ctypes.WinError(ctypes.get_last_error())
         try:
-            change(product, "M9.2")
+            change(product, candidate)
         except PermissionError as error:
             require(error.winerror in (5, 32) and Path(error.filename) == targets[product], error)
         else:
@@ -167,8 +172,8 @@ def trial():
         print("PASS simulated host", current[PLUGIN], flush=True)
 
     for p in FOLDERS:
-        refuse(p, "M9.1", "partial", "partial")
-        change(p, "M9.1")
+        refuse(p, previous, "partial", "partial")
+        change(p, previous)
     grid = desktop("--desktop-package") / "grid.png"
     shutil.copyfile(grid, work / "photo.png")
     saved.update(snapshot(work))
@@ -182,18 +187,18 @@ def trial():
         legacy.writestr("curves.json", body)
     saved.update(snapshot(work))
     bridge()
-    for p in FOLDERS:
+    for p in ([PLUGIN] if native_only else FOLDERS):
         locked_upgrade(p)
         for fault in ("partial", "damage", "gap", "published"):
-            refuse(p, "M9.2", fault, "Damaged staging area" if fault == "damage" else fault)
+            refuse(p, candidate, fault, "Damaged staging area" if fault == "damage" else fault)
             verify()
         if p == DESKTOP:
             desktop("--sampling-open")
         else:
             bridge()
-        change(p, "M9.2")
-        change(p, "M9.1")
-        change(p, "M9.2")
+        change(p, candidate)
+        change(p, previous)
+        change(p, candidate)
         unknown = targets[p] / "unexpected.curvewarp"
         unknown.write_bytes(b"unowned")
         refuse(p, None, "unowned removal", targets[p])
@@ -205,7 +210,7 @@ def trial():
     bridge()
     change(DESKTOP, None)
     bridge()
-    change(DESKTOP, "M9.2")
+    change(DESKTOP, desktop_version)
     change(PLUGIN, None)
     desktop("--sampling-open")
     change(DESKTOP, None)
@@ -213,4 +218,14 @@ def trial():
 
 
 if __name__ == "__main__":
-    trial()
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--migration", action="store_true", help="Upgrade M9.2 to the .NET 10 candidate")
+    mode.add_argument("--native", action="store_true", help="Upgrade only the M9.3.1 Photoshop filter to M9.3.3")
+    args = parser.parse_args()
+    if args.native:
+        trial("M9.3.1", "M9.3.3")
+    elif args.migration:
+        trial("M9.2", "M9.3.1")
+    else:
+        trial("M9.1", "M9.2")

@@ -13,7 +13,7 @@ from interpolation_reference import check_samples
 
 folder = Path(tempfile.mkdtemp(prefix="tiff16-", dir="build"))
 print(folder, flush=True)
-dll = Path("managed/EditorTests/bin") / os.getenv("CURVE_WARP_OUTPUT", "") / "Release/net9.0-windows/CurveWarp.EditorTests.dll"
+dll = Path("managed/EditorTests/bin") / os.getenv("CURVE_WARP_OUTPUT", "") / "Release/net10.0-windows/CurveWarp.EditorTests.dll"
 icc = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
 ramp = np.arange(257*257*3, dtype=np.uint16).reshape(257, 257, 3)
 
@@ -40,7 +40,7 @@ def trial(name, rgb, tagged=False, **options):
             assert file.pages[0].compression == 5 and file.pages[0].predictor == 2
     else:
         tif.imwrite(path, rgb, metadata=None, iccprofile=profile, resolution=(300, 240), **options)
-    subprocess.run(["dotnet", dll, "--full", path], check=True)
+    subprocess.run(["dotnet", dll, "--full", path], check=True, timeout=360)
     assert not list(folder.glob("*.tmp"))
     if rgb.shape[1] >= 2000:
         image = read(str(path)+".tif", profile)

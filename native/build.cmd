@@ -82,7 +82,7 @@ rc /nologo CurveWarp.rc || goto fail
 rc /nologo /fo Bridge.res %SRC%\Bridge.rc || goto fail
 cl /nologo /W4 /MT /O2 /DWIN32 /LD %CAPTURE% %SRC%\Bridge.cpp CurveWarp.res Bridge.res user32.lib ole32.lib advapi32.lib /link /MACHINE:X64 /OUT:CurveWarp.8bf || goto fail
 if not exist Desktop mkdir Desktop
-set "EDITOR=..\..\..\managed\Desktop\bin\%MILESTONE%\Release\net9.0-windows"
+set "EDITOR=..\..\..\managed\Desktop\bin\%MILESTONE%\Release\net10.0-windows"
 copy /Y %EDITOR%\CurveWarp.Desktop.exe Desktop\ >nul || goto fail
 copy /Y %EDITOR%\*.dll Desktop\ >nul || goto fail
 copy /Y %EDITOR%\*.json Desktop\ >nul || goto fail

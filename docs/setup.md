@@ -4,9 +4,9 @@ Run from the checkout root in PowerShell on an interactive x64 desktop. All gene
 
 ## Prerequisites
 
-For the independent [M7 Desktop package](m7.md), follow its managed-only build and acceptance steps. For versioned archives, license inventory and isolated lifecycle tests see [M9.3](m93.md). The Adobe SDK and native toolchain below apply to Photoshop development.
+For [M9.3.1](m931.md), use the .NET 10 tools below. M7 and earlier .NET 9 instructions describe historical builds. For versioned archives, license inventory and isolated lifecycle tests see [M9.3](m93.md). The Adobe SDK and native toolchain below apply to Photoshop development.
 
-Use Python 3.11 x64, .NET SDK 9 with the Windows Desktop runtime, Visual C++ 2012 x64 and Windows Kits 8.0. See [PoC A](poc-a.md) for native paths and the pinned Adobe SDK sparse checkout under `build/adobe`. Follow the [PoC B package instructions](poc-b.md) for the local CSparse archive. Keep the SDK and packages out of Git.
+Use Python 3.11 x64, .NET SDK 10.0.405 with Windows Desktop 10.0.16 x64, Visual C++ 2012 x64 and Windows Kits 8.0. See [PoC A](poc-a.md) for native paths and the pinned Adobe SDK sparse checkout under `build/adobe`. Follow the [PoC B package instructions](poc-b.md) for the local CSparse archive. Keep the SDK and packages out of Git.
 
 On a fresh checkout, create the Python environment once.
 
@@ -18,10 +18,13 @@ build/venv/Scripts/python.exe -m pip check
 
 ## Build and run
 
-Set these variables in each new test shell. The first build supplies the default paths used by several benchmarks. The second isolates the editor used by the M6c.1 filter.
+Set these variables in each new test shell. The example uses the [Microsoft Windows x64 SDK ZIP](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) extracted under `build/M9_3_1/sdk`. Check its SHA-512 against the [release metadata](https://dotnetcli.blob.core.windows.net/dotnet/release-metadata/10.0/releases.json). If using an installed SDK, omit the two DOTNET_ROOT assignments and the SDK entry in PATH. The first build uses the default output. The second isolates the editor used by the M6e layer filter. The source build uses the local CSparse archive. For a self-contained publish, prepare the pinned [runtime feed](m931.md) first.
 
 ```powershell
-$env:PATH="$PWD\build\venv\Scripts;$env:PATH"
+$env:DOTNET_ROOT="$PWD\build\M9_3_1\sdk"
+$env:DOTNET_ROOT_X64=$env:DOTNET_ROOT
+$env:PATH="$env:DOTNET_ROOT;$PWD\build\venv\Scripts;$env:PATH"
+if ((dotnet --version) -ne '10.0.405') { throw 'Check the SDK path' }
 $env:DOTNET_CLI_HOME="$PWD\build\cli"
 $env:DOTNET_CLI_TELEMETRY_OPTOUT='1'
 $env:DOTNET_GENERATE_ASPNET_CERTIFICATE='false'
@@ -30,15 +33,15 @@ $env:NUGET_HTTP_CACHE_PATH="$PWD\build\http"
 if ((Get-FileHash build/csparse.4.4.1.nupkg -ErrorAction Stop).Hash -ne '826F26D6F251E2CAE794378C5E24012E19D0E34A4D6621713170C3A03DB694D5') { throw 'Unexpected CSparse archive' }
 dotnet restore managed/CurveWarp.sln --source build -m:1
 if ($LASTEXITCODE) { throw 'Restore failed' }
-foreach ($out in 'bin/','bin/M6c1/') {
+foreach ($out in 'bin/','bin/M6e/') {
     dotnet build managed/CurveWarp.sln -c Release --no-restore -m:1 -p:UseSharedCompilation=false -p:BaseOutputPath=$out
     if ($LASTEXITCODE) { throw 'Build failed' }
 }
-.\native\build.cmd M6c1 test
+.\native\build.cmd M6e test
 if ($LASTEXITCODE) { throw 'Native test failed' }
 ```
 
-Launch the [standalone editor](editor.md) with `managed/Desktop/bin/Release/net9.0-windows/CurveWarp.Desktop.exe`. The [M6c.1 test pair](m6c1.md) is in `build/M6c1/x64`. Keep the filter and its complete Desktop folder together. Other build targets produce different filters with the same filename.
+Launch the [standalone editor](editor.md) with `managed/Desktop/bin/Release/net10.0-windows/CurveWarp.Desktop.exe`. The [M6e test pair](m6e.md) is in `build/M6e/x64`. Keep the filter and its complete Desktop folder together. Other build targets produce different filters with the same filename.
 
 ## Regression checks
 
@@ -49,12 +52,14 @@ The [color suite](editor.md#icc-display--v05-m5c3--18-december-2026) defaults to
 ```powershell
 $env:CURVE_WARP_ICC_NATIVE='AppleRGB.icc'
 $env:CURVE_WARP_ICC_DISPLAY='ColorMatchRGB.icc'
-$env:CURVE_WARP_BRIDGE='M6c1'
-$env:CURVE_WARP_OUTPUT='M6c1'
-foreach ($name in 'capture','bridge','editor_trial','color_management','full_resolution','rgb16','tiff16','transparency','anti_alias','large_images') {
+$env:CURVE_WARP_BRIDGE='M6e'
+$env:CURVE_WARP_OUTPUT='M6e'
+foreach ($name in 'sampling','apply','capture','bridge','editor_trial','color_management','full_resolution','rgb16','tiff16','transparency','anti_alias','large_images') {
     python "benchmarks/$name.py"
     if ($LASTEXITCODE) { throw "$name failed" }
 }
+python benchmarks/apply.py --layers
+if ($LASTEXITCODE) { throw "Layer Apply failed" }
 ```
 
 ## Windows 10 baseline · 21 December 2026

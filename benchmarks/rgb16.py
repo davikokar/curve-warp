@@ -15,7 +15,7 @@ from interpolation_reference import check_samples
 
 folder = Path(tempfile.mkdtemp(prefix="rgb16-", dir="build"))
 print(folder, flush=True)
-dll = Path("managed/EditorTests/bin") / os.getenv("CURVE_WARP_OUTPUT", "") / "Release/net9.0-windows/CurveWarp.EditorTests.dll"
+dll = Path("managed/EditorTests/bin") / os.getenv("CURVE_WARP_OUTPUT", "") / "Release/net10.0-windows/CurveWarp.EditorTests.dll"
 profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
 
 
@@ -40,7 +40,10 @@ def trial(name, rgb, tagged=False):
     if tagged:
         png = insert(png, b"iCCP", b"sRGB\0\0" + zlib.compress(profile))
     path.write_bytes(png)
-    subprocess.run(["dotnet", dll, "--full", path], check=True)
+    # Keep the reference pixels, but release both encoded buffers before
+    # the editor measures available memory for the 45 MP export.
+    del buf, png
+    subprocess.run(["dotnet", dll, "--full", path], check=True, timeout=360)
     assert not list(folder.glob("*.tmp"))
     if rgb.shape[1] >= 2000:
         image = read(str(path)+".png")

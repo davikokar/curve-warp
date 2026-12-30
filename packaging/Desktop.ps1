@@ -1,18 +1,18 @@
 # Build an internal offline acceptance kit. Run from a fresh PowerShell process.
 param(
-    [ValidatePattern('^M[0-9]+(?:[.][0-9]+)*$')][string]$Version='M7',
-    [string]$Feed='build/M7/feed',
+    [ValidatePattern('^M[0-9]+(?:[.][0-9]+)*$')][string]$Version='M9.3.1',
+    [string]$Feed='build/M9_3_1/feed',
     [string]$Lgpl="$env:ProgramFiles\Git\mingw64\share\licenses\xz\COPYING.LGPLv2.1"
 )
 $ErrorActionPreference='Stop'
 Set-Location (Split-Path $PSScriptRoot)
-if ((dotnet --version) -ne '9.0.306') { throw 'Use the M7 SDK 9.0.306.' }
+if ((dotnet --version) -ne '10.0.405') { throw 'Use SDK 10.0.405.' }
 $packages=@{
     # SDK restore also resolves ASP.NET. No web runtime is deployed.
-    'microsoft.aspnetcore.app.runtime.win-x64.9.0.10.nupkg'='6EC6854612AFE099F743B2C5F9A22A39BA72C23C89FE1069EE27DBEDA3544C1F'
+    'microsoft.aspnetcore.app.runtime.win-x64.10.0.16.nupkg'='063A62B6B69C8C7BCBAF06CB3FDD3679A804724D00745C57DC624637EE88D97C'
     'csparse.4.4.1.nupkg'='826F26D6F251E2CAE794378C5E24012E19D0E34A4D6621713170C3A03DB694D5'
-    'microsoft.netcore.app.runtime.win-x64.9.0.10.nupkg'='35EAA2A0F67C8D9B91F2DD945943DA8197457971AA7F4180E3AB033B0BA6907C'
-    'microsoft.windowsdesktop.app.runtime.win-x64.9.0.10.nupkg'='229FBCF8D4F5EC6C4C62459FD677AE258C3A76D5EBD2E79A92C9581ADFA1F4ED'
+    'microsoft.netcore.app.runtime.win-x64.10.0.16.nupkg'='E5ECD16B22CC7E7268A7974845E343F893749E17D60A0C5AF3913401C534BCFC'
+    'microsoft.windowsdesktop.app.runtime.win-x64.10.0.16.nupkg'='78F2004AA778CD044CDCB0250B4D389FF12C5263EB3BE856DD2DB9991BD4ECB2'
 }
 $out=Join-Path $PWD ("build/$($Version.Replace('.','_'))/kit-"+[guid]::NewGuid().ToString('N').Substring(0,8))
 $app="$out/Curve Warp Desktop"
@@ -30,9 +30,9 @@ $env:DOTNET_CLI_HOME="$out/cli"
 $env:DOTNET_CLI_TELEMETRY_OPTOUT='1'
 $env:DOTNET_GENERATE_ASPNET_CERTIFICATE='false'
 $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='false'
-$flags=@('-r','win-x64','-m:1','--artifacts-path',"$out/obj",'-p:RuntimeFrameworkVersion=9.0.10',
+$flags=@('-r','win-x64','-m:1','--artifacts-path',"$out/obj",'-p:RuntimeFrameworkVersion=10.0.16',
     '-p:SelfContained=true','-p:UseSharedCompilation=false','-p:DebugType=None')
-if ($Version -ne 'M7') { $flags += "-p:Version=0.5.0-$Version" }
+$flags += "-p:Version=0.5.0-$Version"
 dotnet restore managed/EditorTests --source "$out/feed" @flags
 if ($LASTEXITCODE) {throw 'Offline restore failed'}
 foreach ($target in 'Desktop','EditorTests') {
@@ -47,14 +47,14 @@ foreach ($dll in 'CurveWarp.Engine','CurveWarp.Editing','CurveWarp.Desktop','CSp
 }
 Copy-Item "$out/runner/CurveWarp.EditorTests.*" $checks
 Copy-Item "$PSScriptRoot/TestDesktop.ps1" $checks
-(Get-Content "$PSScriptRoot/Desktop.txt" -Raw).Replace('| M7 |',"| $Version |") |
+(Get-Content "$PSScriptRoot/Desktop.txt" -Raw).Replace('| VERSION |',"| $Version |") |
     Set-Content "$app/README.txt" -Encoding utf8NoBOM -NoNewline
 $licenses=New-Item -ItemType Directory "$app/Licenses"
 Copy-Item $Lgpl "$licenses/LGPL-2.1.txt"
-$core="$env:NUGET_PACKAGES/microsoft.netcore.app.runtime.win-x64/9.0.10"
+$core="$env:NUGET_PACKAGES/microsoft.netcore.app.runtime.win-x64/10.0.16"
 Copy-Item "$core/LICENSE.TXT" "$licenses/DotNet.txt"
 Copy-Item "$core/THIRD-PARTY-NOTICES.TXT" $licenses
-Copy-Item "$env:NUGET_PACKAGES/microsoft.windowsdesktop.app.runtime.win-x64/9.0.10/LICENSE" "$licenses/WindowsDesktop.txt"
+Copy-Item "$env:NUGET_PACKAGES/microsoft.windowsdesktop.app.runtime.win-x64/10.0.16/LICENSE" "$licenses/WindowsDesktop.txt"
 if (Get-ChildItem $app -Recurse -File | Where-Object Name -Match 'EditorTests|\.8bf$|\.pdb$|^Adobe|^Microsoft\.AspNetCore') {
     throw 'Unexpected package content'
 }

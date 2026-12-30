@@ -1,0 +1,67 @@
+Curve Warp | {product} {version} | Third-party notices
+Internal review copy. Keep this folder with the matching application.
+
+CSparse.NET 4.4.1
+
+Curve Warp uses CSparse.NET to solve sparse linear systems. The library and
+its use are covered by the GNU Lesser General Public License version 2.1.
+Copyright Christian Woltering © 2012–2026. Package license LGPL-2.1-only.
+The upstream README credits the original CSparse by Timothy A. Davis,
+copyright 2006–2022, LGPL-2.1-or-later. The two SparseLDL source headers
+also credit Timothy A. Davis, copyright 2005–2013.
+
+The library is provided without warranty, including implied warranties of
+merchantability or fitness for a particular purpose. The full terms and
+upstream credits are in Licenses/LGPL-2.1.txt and Licenses/CSparse-README.md.
+The license applies to the library. Other components retain their own terms.
+Users may modify the work for their own use and reverse engineer it to
+debug those modifications as provided in section 6 of the LGPL.
+
+The unmodified library is a separate file at {dll}.
+Official binary SHA-256
+{hash}
+Source revision
+https://github.com/wo80/CSparse.NET/tree/{rev}
+The complete source archive and rebuild instructions are included under
+Source. See Source/BUILD.txt for replacing and restoring the library.
+
+Microsoft .NET 10 for Windows x64
+
+The Windows executable launcher is generated from a Microsoft .NET apphost.
+See Licenses/DotNet.txt and Licenses/THIRD-PARTY-NOTICES.TXT. The Windows
+Desktop license and WPF and Windows Forms third-party notices are included
+for reference. These notices can cover components beyond those in use.
+Runtime source revision
+https://github.com/dotnet/dotnet/tree/{dotnet}
+Microsoft Windows binary licensing information
+https://github.com/dotnet/core/blob/main/license-information-windows.md
+---
+Desktop runtime
+
+This application bundles Microsoft.NETCore.App and Microsoft.WindowsDesktop.App
+10.0.16 for Windows x64. See Licenses/WindowsDesktop.txt, Licenses/wpf.txt
+and Licenses/winforms.txt. Microsoft identifies coreclr.dll,
+Microsoft.DiaSymReader.Native.amd64.dll, PresentationNative_cor3.dll,
+vcruntime140_cor3.dll and wpfgfx_cor3.dll under the .NET Library terms
+https://dotnet.microsoft.com/en-us/dotnet_library_license.htm
+
+The WPF component D3DCompiler_47_cor3.dll is covered by the Windows SDK terms
+https://learn.microsoft.com/en-us/legal/windows-sdk/license
+These references supplement the included open-source notices.
+---
+Native filter and editor
+
+The filter was compiled with Microsoft Visual C++ 2022 for x64 with
+statically linked runtime code and Windows SDK 10.0.26100. Microsoft
+runtime and SDK components retain their applicable terms.
+https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution
+https://learn.microsoft.com/en-us/legal/windows-sdk/license
+
+The editor requires a separately installed Microsoft Windows Desktop Runtime
+10 x64. The shared runtime is not included in this package. Its notices
+are supplied here for reference.
+
+This plug-in works with Adobe Photoshop CS6 x64. Adobe and Photoshop
+are trademarks or registered trademarks of Adobe in the United States
+and/or other countries. The application and Adobe SDK tools are supplied
+separately by Adobe. No endorsement by Adobe is implied.

@@ -7,7 +7,7 @@
 #pragma comment(lib, "psapi.lib")
 
 // Single-threaded simulated FilterRecord. Reuse and poison one padded plane each call.
-static int width = 641, height = 479, calls, fault, progressRows;
+static int width = 641, height = 479, calls, captureFault, progressRows;
 static FilterRecord* current;
 static int bytes = 1, channels = 3;
 static int leftOffset() { return channels==4 ? 17 : 0; }
@@ -66,12 +66,12 @@ static OSErr MACPASCAL advance()
             if (bytes==1) tile[(j-y)*259+i-x] = sample(i,j,c);
             else
             {
-                uint16 v = fault==4 ? 32769 : wordSample(i,j,c);
+                uint16 v = captureFault==4 ? 32769 : wordSample(i,j,c);
                 memcpy(tile+2*((j-y)*259+i-x),&v,2);
             }
-    r.inData = fault == 1 ? NULL : tile;
-    r.inRowBytes = fault == 2 ? 1 : 259*bytes;
-    r.inColumnBytes = fault == 3 ? 7 : bytes;
+    r.inData = captureFault == 1 ? NULL : tile;
+    r.inRowBytes = captureFault == 2 ? 1 : 259*bytes;
+    r.inColumnBytes = captureFault == 3 ? 7 : bytes;
     return noErr;
 }
 
@@ -98,7 +98,7 @@ static void prepare(FilterRecord& r, BigDocumentStruct& big)
     static ReadImageDocumentDesc doc;
     static HandleProcs handles = {};
     current = &r;
-    calls = fault = progressRows = 0;
+    calls = captureFault = progressRows = 0;
     failure = 0;
     doc = ReadImageDocumentDesc();
     doc.minVersion = 0;
@@ -148,7 +148,7 @@ static void prepare(FilterRecord& r, BigDocumentStruct& big)
     r.handleProcs = &handles;
 }
 
-static void captureTests(Entry entry)
+static inline void captureTests(Entry entry)
 {
     for (int i = 0; i <= 15; ++i)
     {
@@ -175,7 +175,7 @@ static void captureTests(Entry entry)
         }
         if (i <= 6)
         {
-            if (i <= 3) fault = i;
+            if (i <= 3) captureFault = i;
             if (i == 4) failure = memFullErr;
             if (i == 5) failure = userCanceledErr;
             if (i == 6) r.abortProc = captureAbort;
@@ -211,7 +211,7 @@ static void captureTests(Entry entry)
         FilterRecord r = {};
         BigDocumentStruct big = {};
         prepare(r,big);
-        fault=4;
+        captureFault=4;
         Capture capture = {};
         const wchar_t* reason;
         assert(capture.read(r,reason)==filterBadParameters && calls==1);
@@ -220,7 +220,7 @@ static void captureTests(Entry entry)
 }
 
 #ifdef ACTIVE_LAYER
-static void layerFailures()
+static inline void layerFailures()
 {
     // CS6 can offer four editable planes while Lock Transparent Pixels is set.
     for (int i=0;i<9;++i)
@@ -288,7 +288,7 @@ static void layerFailures()
 }
 #endif
 
-static void readPhoto(wchar_t** argv)
+static inline void readPhoto(wchar_t** argv)
 {
     width = _wtoi(argv[2]);
     height = _wtoi(argv[3]);

@@ -1,4 +1,5 @@
 """Known distortion of a local scikit-image photograph. No network or private inputs."""
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -38,7 +39,7 @@ def main():
     photo = np.asarray(Image.open(Path(data_dir) / "astronaut.png").convert("RGB"))
     distorted = distort(photo)
     distorted.tofile(directory / "distorted.rgb")
-    subprocess.run(["dotnet", "managed/Trials/bin/Release/net9.0/CurveWarp.Trials.dll",
+    subprocess.run(["dotnet", Path("managed/Trials/bin") / os.getenv("CURVE_WARP_OUTPUT", "") / "Release/net10.0/CurveWarp.Trials.dll",
                     "test", directory], check=True)
 
     def read(name):

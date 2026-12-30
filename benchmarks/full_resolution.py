@@ -15,7 +15,7 @@ photo = Image.open(Path(data_dir) / "astronaut.png").convert("RGB")
 
 
 def trial(path):
-    tests = Path("managed/EditorTests/bin") / os.getenv("CURVE_WARP_OUTPUT", "") / "Release/net9.0-windows/CurveWarp.EditorTests.dll"
+    tests = Path("managed/EditorTests/bin") / os.getenv("CURVE_WARP_OUTPUT", "") / "Release/net10.0-windows/CurveWarp.EditorTests.dll"
     subprocess.run(["dotnet", tests,
                     "--full", path], check=True)
     assert not list(folder.glob("*.tmp"))

@@ -1,4 +1,4 @@
-"""Build internal portable kits from the two independently verified milestones."""
+"""Build internal portable kits from verified milestone payloads."""
 import argparse
 import hashlib
 import json
@@ -8,11 +8,13 @@ from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build"
-LAB = BUILD / "M9_3"
 DESKTOP, PLUGIN = "Desktop", "Photoshop"
 FOLDERS = {DESKTOP: "Curve Warp Desktop", PLUGIN: "Photoshop"}
 MANIFEST = {DESKTOP: "Acceptance/Desktop.sha256", PLUGIN: "Photoshop.sha256"}
 PINS = {
+    "M9.3.3": {
+        PLUGIN: "3FE1B81154EF7E36A6CA51347E1E51D0020FD545E03A3E4DDBB02703F1F3D6C5",
+    },
     "M9.1": {
         DESKTOP: "495DD168D71960E79F9F5504D3B6035D59BB1F59DCFC39C095BDE0C505B7D4A1",
         PLUGIN: "B23968629A61E5CD8B42EF50654C39D37E1EE388E476187EDB3A0BC460C5C071",
@@ -20,6 +22,10 @@ PINS = {
     "M9.2": {
         DESKTOP: "CE9F1AEBF637281005A2E111D7C568843D0DB814C2702C2957605D1D8A1020E4",
         PLUGIN: "C4771D4B1DEB75ADC9E20EFB80321124F3B2C9E5F3E3754FA221B99675E95A71",
+    },
+    "M9.3.1": {
+        DESKTOP: "635CBFBCE1D9D17B5139AF099792CF65B90496844509E224C41D3B9D9C4E0421",
+        PLUGIN: "DC9263E5F19D82A722FDDF55A418DAF5DC2A297F0621093BF34148571164F7A2",
     },
 }
 FEED = {
@@ -42,10 +48,11 @@ def sha(path):
     return digest(path.read_bytes())
 
 
-def scratch():
-    require(LAB.resolve() == LAB, "Unexpected build location")
-    LAB.mkdir(exist_ok=True)
-    return Path(tempfile.mkdtemp(prefix="trial-", dir=LAB))
+def scratch(version):
+    lab = BUILD / (version.replace(".", "_") if version in ("M9.3.1", "M9.3.3") else "M9_3")
+    require(lab.resolve() == lab, "Unexpected build location")
+    lab.mkdir(exist_ok=True)
+    return Path(tempfile.mkdtemp(prefix="trial-", dir=lab))
 
 
 def source(version):
@@ -59,10 +66,21 @@ def manifest(version, product):
             (line.split("  ", 1) for line in path.read_text().splitlines())}
 
 
-def provenance():
+def inputs(version):
+    if version in ("M9.3.1", "M9.3.3"):
+        return {
+            "csparse.4.4.1": FEED["csparse.4.4.1"],
+            "microsoft.netcore.app.runtime.win-x64.10.0.16": "E5ECD16B22CC7E7268A7974845E343F893749E17D60A0C5AF3913401C534BCFC",
+            "microsoft.windowsdesktop.app.runtime.win-x64.10.0.16": "78F2004AA778CD044CDCB0250B4D389FF12C5263EB3BE856DD2DB9991BD4ECB2",
+        }
+    return FEED
+
+
+def provenance(version):
+    feed = BUILD / ("M9_3_1/feed" if version in ("M9.3.1", "M9.3.3") else "M7/feed")
     result = {}
-    for package, pin in FEED.items():
-        path = BUILD / "M7/feed" / (package + ".nupkg")
+    for package, pin in inputs(version).items():
+        path = feed / (package + ".nupkg")
         require(sha(path) == pin, path)
         with ZipFile(path) as archive:
             for name in archive.namelist():
@@ -98,12 +116,16 @@ def package(folder, version, product, origins):
         # Separate from the host discovery directory and the pinned executable files.
         if product == PLUGIN:
             notice = "Licenses/LGPL-2.1.txt"
-            data = (source(version) / FOLDERS[DESKTOP] / notice).read_bytes()
-            require(digest(data) == manifest(version, DESKTOP)[notice], notice)
+            desktop = "M9.3.1" if version == "M9.3.3" else version
+            data = (source(desktop) / FOLDERS[DESKTOP] / notice).read_bytes()
+            require(digest(data) == manifest(desktop, DESKTOP)[notice], notice)
             add(notice, data)
-            add("NOTICE.txt", Path(__file__).with_name("Photoshop.txt").read_bytes())
+            notice_text = Path(__file__).with_name("Photoshop.txt").read_bytes()
+            if version in ("M9.3.1", "M9.3.3"):
+                notice_text = notice_text.replace(b".NET 9 ", b".NET 10 ")
+            add("NOTICE.txt", notice_text)
         report = json.dumps(dict(product=product, version=version, files=inventory,
-                                 inputs=FEED), indent=2, sort_keys=True).encode()
+                                 inputs=inputs(version)), indent=2, sort_keys=True).encode()
         add("inventory.json", report)
     path.with_suffix(".json").write_bytes(report)
     checksum = sha(path)
@@ -114,9 +136,11 @@ def package(folder, version, product, origins):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", choices=PINS, default="M9.2")
+    parser.add_argument("--version", choices=PINS, default="M9.3.1")
     parser.add_argument("--product", choices=FOLDERS, required=True)
     args = parser.parse_args()
-    output = scratch()
+    if args.product not in PINS[args.version]:
+        parser.error("M9.3.3 changes only Photoshop. Use M9.3.1 for Desktop.")
+    output = scratch(args.version)
     print(output)
-    package(output, args.version, args.product, provenance())
+    package(output, args.version, args.product, provenance(args.version))

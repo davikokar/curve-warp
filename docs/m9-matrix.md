@@ -1,6 +1,6 @@
 # Version 0.5 mandatory requirement matrix
 
-[M9 findings, evidence and release plan](m9.md) · [PRD](prd.md) · M9.2 installed for both products, 29 December 2026
+[M9 findings, evidence and release plan](m9.md) · [PRD](prd.md) · [M9.4 personal acceptance](m94.md), 30 December 2026 · Desktop M9.3.1 and Photoshop filter M9.3.3
 
 Covered means the implementation and available evidence support the stated requirement within documented limits. Partial means a specific acceptance gap remains. This is a review of evidence, not a fresh test of each row. Shared implementation is counted once. The methods and trial names below resolve through the evidence index in the M9 report.
 

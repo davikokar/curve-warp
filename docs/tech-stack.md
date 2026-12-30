@@ -4,6 +4,12 @@ Revision 1.0 · 13 December 2026 · Proposed v0.1 baseline
 
 Use a small native Photoshop adapter and a separate C# editor. Prove image exchange and geometric correction independently. The [PRD](prd.md) defines acceptance. The [architecture](architecture.md) specifies ownership and the [algorithm notes](algorithms.md) define the benchmark.
 
+## Current candidate · M9.3.1
+
+The [migration](m931.md) uses the Windows x64 .NET SDK 10.0.405, Windows Desktop 10.0.16, net10.0 for the engine, editing and trials, and net10.0-windows for WPF. CSparse 4.4.1 now resolves its net10.0 assembly. Desktop ships a private runtime. Photoshop launches a framework-dependent companion, with the native M6e adapter unchanged. The earlier readiness notes below are historical.
+
+The [M9.3.3 candidate](m933.md) uses Visual Studio 2022 Community 17.14.19, MSVC 19.44.35219 x64 and Windows SDK 10.0.26100.0. The native build retains static CRT linkage and the existing M6e interface. Keep the historical build separate for comparisons.
+
 ## 1. Local readiness
 
 Read-only inspection of this workstation found Photoshop CS6 (64 Bit) 13.0.1, its Plug-ins directory, Visual Studio 2022 Community with MSVC 14.44.35207, and .NET SDKs 6.0.428, 9.0.306 and 9.0.321. Python 3.11 with NumPy 1.23.5 and SciPy 1.13.0 ran the reference experiment.

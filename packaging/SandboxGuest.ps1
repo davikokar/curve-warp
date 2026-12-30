@@ -1,6 +1,6 @@
 # Run inside a fresh Windows Sandbox. VerifyOnly checks inputs on the host.
 param([switch]$VerifyOnly,
-    [ValidatePattern('^M[0-9]+(?:[.][0-9]+)*$')][string]$Version='M7')
+    [ValidatePattern('^M[0-9]+(?:[.][0-9]+)*$')][string]$Version='M9.3.1')
 $ErrorActionPreference='Stop'
 $evidence='C:\M7Results'
 function Confirm-Archives {
@@ -33,7 +33,7 @@ try {
     Write-Evidence 'Offline guest, no host checkout, Adobe installation or global Desktop runtime detected.'
     Confirm-Archives | ForEach-Object {Write-Evidence $_}
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $work=Join-Path $env:LOCALAPPDATA 'M7 Trial'
+    $work=Join-Path $env:LOCALAPPDATA "$Version Trial"
     New-Item -ItemType Directory -Path $work | Out-Null
     foreach ($file in "Curve-Warp-Desktop-$Version-win-x64.zip","Acceptance-$Version-win-x64.zip") {
         [IO.Compression.ZipFile]::ExtractToDirectory("$PSScriptRoot\$file",$work)

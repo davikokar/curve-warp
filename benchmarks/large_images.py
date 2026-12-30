@@ -14,9 +14,9 @@ fixtures = tempfile.TemporaryDirectory(prefix="large-", dir="build")
 folder = Path(fixtures.name)
 print(folder, flush=True)
 root = Path("managed/EditorTests/bin")
-dll = Path("Release/net9.0-windows/CurveWarp.EditorTests.dll")
+dll = Path("Release/net10.0-windows/CurveWarp.EditorTests.dll")
 current = root / os.environ.get("CURVE_WARP_OUTPUT", "") / dll
-baseline = root / "Color" / dll
+baseline = root / "Color/Release/net9.0-windows/CurveWarp.EditorTests.dll"
 icc = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
 
 for alpha in (False, True):
@@ -36,7 +36,7 @@ for alpha in (False, True):
     test = folder / (name + "-current.tif")
     # All fixtures are local to this disposable directory.
     os.link(path, test)
-    subprocess.run(["dotnet", current, "--full", test], check=True)
+    subprocess.run(["dotnet", current, "--full", test], check=True, timeout=360)
     print("M5d cached after cancellation and simulated failure", flush=True)
     subprocess.run(["dotnet", current, "--large", path], check=True)
     assert not list(folder.glob("*.tmp"))

@@ -1,0 +1,46 @@
+Curve Warp 0.5 | Personal recovery kit | Windows x64
+
+For your own use on the tested workstation. Keep this kit private.
+These are unsigned internal builds. No publisher or public release is
+declared. This kit contains no photos, saved edits or installation keys.
+Back up original photos, sessions and exports separately.
+
+Check the outer ZIP against the SHA-256 recorded in the M9.3.5 report.
+Extract to a new folder. SHA256.txt lists each enclosed file. Use
+Get-FileHash in PowerShell to compare hashes. If they differ, stop and
+use a known good backup. These checks detect differences and do not
+authenticate an unknown sender.
+
+Each product folder contains its own program ZIP and notice/source ZIP.
+Extract the program ZIP separately. Only its payload folder contains
+program files. Keep inventory.json and the notices outside program folders.
+Extract the matching notice/source ZIP alongside it for the licenses,
+CSparse source and replacement instructions. Keep these with the kit.
+
+Desktop M9.3.1
+
+Use the entire payload folder. Launch CurveWarp.Desktop.exe there.
+The private runtime is included. No Photoshop or shared .NET installation
+is required. The existing Start menu shortcut points to the original
+installed location. Running a separate copy leaves that shortcut alone.
+After restoring, open a disposable photo, bind and move a curve, save and
+reopen a session, then export a PNG to a new file.
+
+Photoshop filter M9.3.3 with M9.3.1 companion
+
+Requires your existing Adobe Photoshop CS6 x64 and x64 .NET 10 Windows
+Desktop Runtime, tested with 10.0.16. Neither prerequisite is included.
+The editor shows M9.3.1. The native filter is identified by its hash in
+inventory.json. The add-in does not use the standalone Desktop folder.
+
+Close CS6 and Curve Warp before restoring. Preserve the current Davico
+folder outside all plug-in search paths. Check for unrelated files and
+keep them safe. Restore the eight files from payload as a complete set
+under the CS6 x64 Plug-ins/Davico folder. CurveWarp.8bf belongs directly
+in Davico with the adjacent Desktop subfolder. Administrator approval
+may be necessary. Keep only one filter copy in plug-in discovery.
+Check Apply, Undo and Discard on a disposable supported document. If
+verification fails, close CS6 and restore the previous complete set.
+
+This is a recovery archive. It does not register an installer, automatically
+update programs or replace the separate M9.3.1 rollback backup.

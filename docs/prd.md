@@ -2,7 +2,7 @@
 
 ## 1. Document control
 
-Version 1.1 · 23 December 2026 · Davide Seddio · Curve Warp · English
+Version 1.2 · 30 December 2026 · Davide Seddio · Curve Warp · English
 
 Consolidated baseline from six rounds. IDs are permanent. Never reuse a retired ID. Priorities apply at the listed milestone. Must blocks release, Should requires justification for deferral, Could is optional and Won’t excludes scope. Later releases inherit earlier requirements. Targets marked provisional need evidence before becoming release gates.
 
@@ -572,7 +572,7 @@ Assess mapping independently of user tracing error at full resolution. Exact pre
 | NFR-LIC-005 |  | Avoid unnecessary proprietary runtimes |
 | NFR-LIC-006 |  | Separate third-party components |
 
-Preserve future commercial options. Distribution remains undecided.
+Version 0.5 is intended for the owner’s personal use of both products. Preserve future commercial options through separate components, dependency records, notices and source availability. [M9.3.5](m935.md) records the private recovery and acceptance plan. External distribution, whether free or paid, requires a separate decision and review.
 
 ## 15. Acceptance and validation
 
@@ -620,7 +620,7 @@ The [development roadmap](roadmap.md) sequences engineering milestones. These ve
 | Version | Milestone | Exit evidence |
 |---|---|---|
 | 0.1 | Two independent proofs | Host round trip, standalone horizon and two-feature correction, validity, resource measurements and documented decisions |
-| 0.5 | Two-product MVP | Desktop corrects, saves, reopens and exports without Photoshop. The add-in applies a real correction in CS6 with Undo. Verify equivalent output on common inputs |
+| 0.5 | Two-product MVP for personal use | Desktop corrects, saves, reopens and exports without Photoshop. The add-in applies a real correction in CS6 with Undo. Verify equivalent output on common inputs |
 | 1.0 | Production | Validate both product packages, independent Desktop installation and the applicable tracing, correction, persistence and quality workflows |
 | 1.5 | Advanced | Validate variable influence, soft constraints, links, diagnostics and feasible integration extensions |
 | 2.0+ | Extended | Prioritize automation, advanced geometry, protection, modes and distribution separately |
@@ -670,7 +670,7 @@ Assume Windows x64 for both products, CS6 x64 for the add-in, mostly RGB, high-r
 | OQ-010 | Can memory and latency goals coexist? |
 | OQ-011 | Which GPU backend is justified? |
 | OQ-012 | Which archive structure should ship? |
-| OQ-013 | Which dependency licenses fit distribution? |
+| OQ-013 | Which dependency terms and delivery arrangements fit a future external release? See [M9.3.5](m935.md). |
 
 ## 19. Exploratory enhancements
 

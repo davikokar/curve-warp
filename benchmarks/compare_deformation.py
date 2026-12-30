@@ -14,7 +14,7 @@ from photo_trial import distort
 
 METHODS = ("biharmonic", "mls1", "mls2")
 PHOTOS = ("astronaut", "camera", "brick")
-DLL = "managed/Trials/bin/Release/net9.0/CurveWarp.Trials.dll"
+DLL = Path("managed/Trials/bin") / os.getenv("CURVE_WARP_OUTPUT", "") / "Release/net10.0/CurveWarp.Trials.dll"
 
 
 def check_mls(mesh, row):

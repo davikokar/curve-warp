@@ -15,7 +15,7 @@ parser.add_argument("--managed-only", action="store_true", help="Skip the intera
 args = parser.parse_args()
 milestone = os.getenv("CURVE_WARP_BRIDGE", "M6c1")
 build = (Path("build") / milestone / "x64").resolve()
-test = Path("managed/EditorTests/bin") / os.getenv("CURVE_WARP_OUTPUT", milestone) / "Release/net9.0-windows/CurveWarp.EditorTests.dll"
+test = Path("managed/EditorTests/bin") / os.getenv("CURVE_WARP_OUTPUT", milestone) / "Release/net10.0-windows/CurveWarp.EditorTests.dll"
 icc = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
 with Image.open(Path(data_dir) / "astronaut.png") as source:
     photo = np.asarray(source.convert("RGB"))

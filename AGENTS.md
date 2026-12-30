@@ -70,7 +70,7 @@ For [M6c.2 preview editing](docs/m6c2.md), build with `-p:BaseOutputPath=bin/M6c
 
 For [M6b.1](docs/m6b1.md), build the solution with `-p:BaseOutputPath=bin/M6b1/`, then run `native\build.cmd M6b1 test` and `python benchmarks/bridge.py` on an interactive Windows desktop. Set `CURVE_WARP_OUTPUT=M6b1` for the isolated editor trial. These tests use a simulated host.
 
-Follow [PoC B setup](docs/poc-b.md) for the local restore. Build with `dotnet build managed/CurveWarp.sln -c Release --no-restore -m:1 -p:UseSharedCompilation=false`. Run `python benchmarks/photo_trial.py` for engine tests and image comparisons and `python benchmarks/compare_solver.py` for isolated solver trials. SDK 9 is provisional.
+Follow [Windows setup](docs/setup.md) for the .NET 10 SDK and local restore. Build with `dotnet build managed/CurveWarp.sln -c Release --no-restore -m:1 -p:UseSharedCompilation=false`. Run `python benchmarks/photo_trial.py` for engine tests and image comparisons and `python benchmarks/compare_solver.py` for isolated solver trials. See [M9.3.1](docs/m931.md) for the isolated migration tests.
 
 Run `python benchmarks/compare_deformation.py` for [matched rigid MLS and biharmonic trials](docs/rigid-mls.md). Check the recorded hard-constraint failures separately from harness success.
 

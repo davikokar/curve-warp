@@ -36,7 +36,7 @@ public partial class Editor
         applyTarget=target;
         string destination=capture.Photo.HasAlpha ? "Active layer with transparency" : "Background";
         string protocol=layers ? "M6e" : extended ? "M6d.4" : "M6d.3";
-        Title=$"Curve Warp M9.2 — Photoshop · {destination} · {capture.Photo.Width} × {capture.Photo.Height} px · {capture.Photo.Format} · {protocol} host";
+        Title=$"Curve Warp M9.3.1 — Photoshop · {destination} · {capture.Photo.Width} × {capture.Photo.Height} px · {capture.Photo.Format} · {protocol} host";
         MethodPicker.ToolTip="Used at 100% and above and when applying to Photoshop. The fast preview stays bilinear.";
         AntiAlias.ToolTip="Reduce moiré at 100% and above and when applying to Photoshop.";
         HostApply.Click+=async (_,_)=>await ApplyToHost();
@@ -114,7 +114,7 @@ internal static class HostRender
                 else
                 {
                     PhotoExport.RenderStrip(state,(ushort[])capture.Samples,band,top,height,method,antiAlias,token);
-                    var host=MemoryMarshal.Cast<byte,ushort>(strip);
+                    var host=MemoryMarshal.Cast<byte,ushort>(strip.AsSpan());
                     for (int i=0;i<count;i++) host[i]=RgbCapture.Pack(band[i]);
                     count*=2;
                 }

@@ -20,7 +20,7 @@ exif[34665] = {40961: 1}  # EXIF sRGB alongside an embedded ICC profile
 photo.resize((1537, 1023)).save(folder / "large.jpg", icc_profile=profile, exif=exif)
 result = folder / "preview.rgb"
 print(folder, flush=True)
-tests = Path("managed/EditorTests/bin") / os.getenv("CURVE_WARP_OUTPUT", "") / "Release/net9.0-windows/CurveWarp.EditorTests.dll"
+tests = Path("managed/EditorTests/bin") / os.getenv("CURVE_WARP_OUTPUT", "") / "Release/net10.0-windows/CurveWarp.EditorTests.dll"
 subprocess.run(["dotnet", tests,
                 folder / "input.png", result, folder / "large.jpg"], check=True)
 for suffix in ("bend-full", "full", "reopened"):

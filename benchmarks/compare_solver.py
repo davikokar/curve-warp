@@ -1,5 +1,6 @@
 """Windows comparison. Run each measurement in a fresh process."""
 from pathlib import Path
+import os
 import subprocess
 import sys
 import tempfile
@@ -10,7 +11,7 @@ if __name__ == "__main__":
         index, ordering, path = sys.argv[1:]
         run(*SHAPES[int(index)], ordering, path)
     else:
-        dll = Path("managed/Trials/bin/Release/net9.0/CurveWarp.Trials.dll")
+        dll = Path("managed/Trials/bin") / os.getenv("CURVE_WARP_OUTPUT", "") / "Release/net10.0/CurveWarp.Trials.dll"
         print("grid,rows,ordering,free,nnz,lu_nnz,assembly_ms,factor_ms,median_ms,"
               "p95_ms,max_error,scaled_error,peak_MiB,reference_diff", flush=True)
         with tempfile.TemporaryDirectory() as tmp:

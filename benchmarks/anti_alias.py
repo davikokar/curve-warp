@@ -17,7 +17,7 @@ stripes = np.rint(128 + 100*np.sin(2*np.pi*np.stack(
 photo = np.asarray(Image.open(Path(data_dir) / "astronaut.png").convert("RGB"))
 photo.tofile(folder / "photo.rgb")
 stripes.tofile(folder / "stripes.rgb")
-subprocess.run(["dotnet", Path("managed/Trials/bin") / os.getenv("CURVE_WARP_OUTPUT", "") / "Release/net9.0/CurveWarp.Trials.dll",
+subprocess.run(["dotnet", Path("managed/Trials/bin") / os.getenv("CURVE_WARP_OUTPUT", "") / "Release/net10.0/CurveWarp.Trials.dll",
                 "antialias", folder], check=True)
 
 # The central square is mapped by an exact 4:1 affine scale.

@@ -1,6 +1,6 @@
-# Stage an offline M7 trial without exposing the repository to the guest.
+# Stage an offline Desktop trial without exposing the repository to the guest.
 param([switch]$Run,
-    [ValidatePattern('^M[0-9]+(?:[.][0-9]+)*$')][string]$Version='M7',
+    [ValidatePattern('^M[0-9]+(?:[.][0-9]+)*$')][string]$Version='M9.3.1',
     [string]$PackageRoot)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot

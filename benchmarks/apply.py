@@ -1,6 +1,7 @@
 """Drive the real PhotoshopSession and editor via EditorTests in a simulated CS6 host."""
 from pathlib import Path
 import argparse
+import hashlib
 import os
 import shutil
 import struct
@@ -20,13 +21,19 @@ parser.add_argument("--large", action="store_true")
 parser.add_argument("--reapply16", action="store_true",
                     help="Run only 45 MP RGB16 twice in one simulated host with the original restored")
 parser.add_argument("--tests", type=Path)
+parser.add_argument("--compare-tests", type=Path,
+                    help="Also run a prior editor test build and require identical returned samples")
+parser.add_argument("--compare-filter", type=Path,
+                    help="Repeat with a prior .8bf using the same test host and compare all samples")
 parser.add_argument("--depth", type=int, choices=[8, 16])
 parser.add_argument("--build", default=os.getenv("CURVE_WARP_BRIDGE", "M6d3"))
 args = parser.parse_args()
+if args.compare_tests and args.compare_filter:
+    parser.error("Compare only one of the editor or filter at a time")
 if args.reapply16 and (args.depth == 8 or args.large or args.layers):
     parser.error("--reapply16 is a separate RGB16 trial")
 build = Path("build") / args.build / "x64"
-tests = args.tests or Path("managed/EditorTests/bin") / args.build / "Release/net9.0-windows"
+tests = args.tests or Path("managed/EditorTests/bin") / args.build / "Release/net10.0-windows"
 depths = [args.depth] if args.depth else ([8, 16] if args.build in ("M6d4", "M6e") else [8])
 sizes = [(641, 479), (1537, 1023)]
 if args.large:
@@ -68,13 +75,13 @@ def write16(path, raw, profile):
         f.write(encoded[33:])
 
 
-def trial(width, height, depth):
+def trial(width, height, depth, runner, plugin):
     with tempfile.TemporaryDirectory(dir=build.parent, prefix="apply-") as work:
         root = Path(work).resolve()
-        for name in ("CurveWarp.8bf", "BridgeTest.exe"):
-            shutil.copy2(build / name, root)
+        shutil.copy2(plugin, root / "CurveWarp.8bf")
+        shutil.copy2(build / "BridgeTest.exe", root)
         desktop = root / "Desktop"
-        shutil.copytree(tests, desktop)
+        shutil.copytree(runner, desktop)
         # Only the temporary test apphost drives WPF. No automation switch ships.
         shutil.copy2(desktop / "CurveWarp.EditorTests.exe", desktop / "CurveWarp.Desktop.exe")
         profile = icc if width != 641 else None
@@ -135,9 +142,16 @@ def trial(width, height, depth):
             print("PASS offset layer, straight alpha and hidden colors", flush=True)
         print(f"PASS RGB{depth} {width} x {height}, {returned.size} samples match Desktop, "
               f"{time.monotonic()-start:.2f} s including reference export.", flush=True)
+        fingerprint = hashlib.sha256(returned).hexdigest() if args.compare_tests or args.compare_filter else None
         del returned, pixels
+        return fingerprint
 
 
 for depth in depths:
     for size in sizes:
-        trial(*size, depth)
+        actual = trial(*size, depth, tests, build / "CurveWarp.8bf")
+        if args.compare_tests or args.compare_filter:
+            prior = trial(*size, depth, args.compare_tests or tests, args.compare_filter or build / "CurveWarp.8bf")
+            if actual != prior:
+                raise AssertionError(f"Different host samples: {actual} vs {prior}")
+            print(f"PASS prior build comparison RGB{depth} {size}, SHA-256 {actual}", flush=True)

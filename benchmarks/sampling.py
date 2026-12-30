@@ -12,7 +12,7 @@ from PIL import Image, ImageCms
 from skimage import data_dir
 
 runner = (Path("managed/EditorTests/bin") / os.getenv("CURVE_WARP_OUTPUT", "") /
-          "Release/net9.0-windows/CurveWarp.EditorTests.dll")
+          "Release/net10.0-windows/CurveWarp.EditorTests.dll")
 root = Path(tempfile.mkdtemp(prefix="sampling-", dir="build"))
 print(root, flush=True)
 profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()

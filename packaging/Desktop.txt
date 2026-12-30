@@ -1,4 +1,4 @@
-Curve Warp Desktop | M7 | Windows x64 | Internal acceptance build
+Curve Warp Desktop | VERSION | Windows x64 | Internal acceptance build
 
 Extract the whole ZIP to a new folder. Open CurveWarp.Desktop.exe.
 Keep all its files together. No administrator account, internet connection,
@@ -27,7 +27,7 @@ portable copy, close it and remove only its extracted program folder.
 Leave any Photoshop plug-in folder alone.
 
 Components
-Microsoft .NET and Windows Desktop 9.0.10 x64. See Licenses.
+Microsoft .NET and Windows Desktop 10.0.16 x64. See Licenses.
 CSparse.NET 4.4.1, Copyright Christian Woltering 2012-2026, LGPL-2.1-only.
 CSparse.dll is a separate, unmodified library. See Licenses/LGPL-2.1.txt.
 Source revision:

@@ -241,10 +241,27 @@ internal static class CaptureTrial
         Press(window.Finish);
         Press(window.Guard);
         Check(canvas.State!.Features.Single().Protected,"Captured protection");
+        foreach (var y in new[]{200,430})
+        {
+            Press(window.Draw);
+            window.AddAnchor(new(150,y));
+            window.AddAnchor(new(1350,y));
+            Press(window.Finish);
+            Press(window.BindButton);
+        }
+        WorkspaceTrial.Layout(window,true);
         bool closed=false;
         window.Closed+=(_,_)=>closed=true;
         window.ReturnToHost.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(closed,"Return to Photoshop");
+        var interrupted=new Editor(capture,edit:true);
+        interrupted.AddAnchor(new(100,100));
+        var decision=interrupted.MayLeave();
+        Check(!decision.IsCompleted && interrupted.LeaveSave.Visibility==Visibility.Collapsed,
+            "Photoshop close decision");
+        interrupted.CloseWithoutSaving();
+        Wait(decision);
+        Check(!decision.Result && interrupted.CompletedOutput==null,"Host cancellation during decision");
         Console.WriteLine("PASS Photoshop preview editing, history, inspection, protection and disabled output.");
     }
 }

@@ -54,7 +54,7 @@ Tested Ctrl+F with Curve Warp as the last filter on three disposable copies of t
 - **Selection passed.** CS6 disabled both Curve Warp entries. The rectangular selection remained active and History stayed at Rectangular Marquee.
 - **Layer mask passed.** With RGB targeted on a layer carrying an enabled Reveal All mask, M6e displayed its unsupported-target message before editor launch. With Layer Mask targeted directly, CS6 disabled the filter. History stayed at Open. CS6 stored the unchanged white mask with default 255 and empty bounds.
 
-### Lock Transparent Pixels correction candidate
+### Lock Transparent Pixels correction
 
 FR-HOST-005, FR-HOST-006 and FR-HOST-013 apply. Reopening protected-after.psd in CS6 and invoking the original installed M6e with Ctrl+F reproduced the RGBA8 launch. Escape closed it without applying. The adapter previously relied on the filter case and plane counts to infer editability. CS6 can expose editable RGBA on a transparency-locked target.
 
@@ -64,7 +64,26 @@ Run native\build.cmd M6e test. The simulated host supplies editable planes and i
 
 The candidate in build/M6e/LockFix/Release changes only CurveWarp.8bf. Native simulated-host checks passed for the two lock diagnostics at both depths, no capture or writes on rejection, late lock changes, callback failures and retry. The bridge and capture suites passed. All eight simulated RGB and RGBA Apply comparisons matched Desktop across 26,311,460 samples after host rounding. Desktop editor, transparency and anti-alias suites passed. An installer rehearsal injected failure after replacing the filter in a disposable copy, verified restoration of all eight original files and passed on retry. The installed files still matched the original M6e manifest at the end of pre-install testing.
 
-**Live candidate verification pending.** After deployment test protected-after.psd again. Require the lock-specific warning, no editor and unchanged History. An unavailable-property warning is a compatibility failure. Confirm an unlocked copy opens and can Apply, then check immediate Undo. Repeat with RGB16 and a Background. Do not infer the CS6 property result from the simulated host.
+**Live CS6 verification passed for protected transparency.** All eight installed files matched `build/M6e/LockFix/SHA256.txt`. On disposable copies of the original RGB8 reproducer (800 × 600) and a tagged RGB16 fixture (3200 × 2400), CS6 displayed “Unlock transparent pixels and image pixels on the active layer before using Curve Warp.” The editor stayed closed, History remained at Open and neither document became modified. Separate PSD saves in `build/M6e/LockFix/Live` showed zero changed samples on both layers at both depths, including alpha and hidden RGB. Lock state, layer bounds, attributes and ICC data matched.
+
+On unlocked RGB8 and tagged RGB16, Apply set the modified indicator and immediate Undo cleared it. The RGB8 Background opened and cancelled cleanly. On the 3200 × 2400 RGB16 fixture, the editor opened in RGBA16 and applied a horizontal correction. After a single Undo, a separate layered PSD save matched the original Background and upper layer exactly, including hidden RGB, alpha, ICC bytes, bounds and layer attributes. The History panel entry count was not independently captured on this retry.
+
+## Interrupted layer output (FR-HOST-013)
+
+Run `native\build.cmd M6eRollback test` to build a separate diagnostic under `build/M6eRollback/x64`. It uses the M6e capture and tile writer with a private inverted RGBA buffer. It bypasses the editor. The ordinary M6e build excludes this entry point and fault injection.
+
+Simulated checks passed for protected layers, a failed output callback, cancellation, injected filter error and retry. The harness verified all four inverted planes at nonzero offsets through tile 3 of 6 for RGBA8 and tile 5 of 9 for RGBA16. The corrected M6e bridge harness also passed its output and recovery checks.
+
+**Live CS6 x64 layer rollback passed on 28 December 2026.** Each trial targeted Feathered grid over a separate Background on a fresh disposable PSD. The diagnostic inverted RGB and alpha and stopped after writing half the tiles. Yes injected cancellation (−128) and No injected a filter error (−30100). Only the error trials showed Photoshop's additional filter module interface message.
+
+| Fixture | Cancel checkpoint | Error checkpoint | Changed samples in either layer |
+|---|---|---|---|
+| RGB8, 800 × 600 | 6 of 12 | 6 of 12 | 0 in both trials |
+| RGB16, 3200 × 2400 | 65 of 130 | 65 of 130 | 0 in both trials |
+
+Before Save As, all four documents remained unmodified with History at Open. No Undo was used. Separate layered saves in `build/M6eRollback/Live` matched the original Background RGB, upper-layer RGBA including hidden color, ICC bytes, bounds, lock state and layer attributes. RGB8 composites also matched. All four input files retained their original hashes. These trials cover halfway cancellation and filter errors. Host callback failures were tested only in simulation.
+
+With CS6 closed, the corrected M6e filter was restored. All eight installed files matched `build/M6e/LockFix/SHA256.txt`. The temporary diagnostic remains outside Photoshop discovery.
 
 ## Live CS6 checklist
 

@@ -10,6 +10,10 @@ struct Target
 };
 static_assert(sizeof(Target)==48, "CW03 target size");
 
+#ifdef LAYER_ROLLBACK
+int16 interruptLayer(FilterRecord& r, bool cancel, int& completed, int& total);
+#endif
+
 struct Output
 {
     Target target;

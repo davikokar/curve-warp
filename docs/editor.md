@@ -1,5 +1,55 @@
 # Standalone editor experiment · 14 December 2026
 
+## M9.2 installed in Desktop and Photoshop · Undo and error recovery
+
+In Desktop and the Photoshop editor, Ctrl+Z and Ctrl+Y step through interpolation and anti-aliasing changes in the same order as curve edits. Each setting change takes one step. Inspect at 100% or above to see the sampling difference. The fast preview stays bilinear. Changing the zoom, holding a comparison shortcut or hiding overlays does not add a step.
+
+While drawing, Undo follows anchors and settings in order. Finishing groups the trace into one command. Cancelling the trace leaves applied sampling choices available to undo. Loading an editable session restores its settings with an empty history. Returning to the saved correction and settings clears Desktop’s unsaved marker. After Apply, Photoshop manages its own History.
+
+If a target is rejected, check the curve numbers in the status message. At a shared point both targets must agree. Keep fixed edges in place and reduce bends where the image would fold. Esc clears the rejected edit. If memory is insufficient, close other applications and retry. If the Photoshop connection is lost, check the document in Photoshop and reopen the filter. A new filter session cannot recover unsent edits.
+
+## M9.1 installed · Radius, editable sessions and JPEG export
+
+In either editor, press Enter or **Set** to commit a typed radius. Press Esc to revert. Until resolved, the radius stays on its curve. Changing selection, dragging, drawing, hiding, resetting, undoing correction history and sending output are blocked. You can still inspect the image. Explicitly discarding work remains available.
+
+Desktop shows **Save soon…** when the editable session approaches a storage limit. Save your current session. Saving does not reset its replay history. Repeated changes to anchor modes alone are compacted. If a new edit cannot fit, the editor keeps the accepted correction and explains the limit. You can still save the accepted work, undo, or simplify an unfinished trace.
+
+Desktop asks before writing any JPEG, including when the typed extension overrides the selected filter. JPEG is lossy RGB8. The prompt also describes any white background or reduction from 16 bits. Choose **No** to keep editing without creating a file. Use PNG for lossless output or TIFF when offered.
+
+## M8.3 · Keyboard and inspection
+
+Press **F1** or choose **Shortcuts** in the status bar. F1 or Esc closes the reference. The Photoshop editor omits the Desktop file commands.
+
+| Action | Shortcut |
+| --- | --- |
+| Fit, actual pixels, zoom to the selected curve or draft | F or Ctrl+F, Ctrl+1, Ctrl+2 |
+| Pan while drawing | Hold Space and drag |
+| Hold for the original, toggle overlays | O or Ctrl+B, Ctrl+H |
+| Hold for bicubic comparison | Ctrl+I with another interpolation selected and a corrected full-resolution view |
+| Start a Bézier trace, finish, cancel, delete | P or Ctrl+P, Enter, Esc, Delete |
+| Undo and redo | Ctrl+Z, Ctrl+Y |
+| Desktop only · open photo, open session, save session | Ctrl+O, Ctrl+Shift+O, Ctrl+S |
+
+The radius box accepts **Full**. Enter commits the value and Esc restores the previous value. While typing, Undo and Redo edit the text. Confirm or revert a pending radius before using correction history. Drawing history steps through anchors. After finishing, a whole drag counts as one edit. Panning, comparisons and zoom leave history intact.
+
+**Fast preview** appears at reduced scale or during an edit. At 100% or above, let **Refining…** finish before judging pixels. **Full resolution** uses the visible region from the original with the final sampling settings shown in its tooltip. Holding a comparison temporarily replaces that view. If inspection fails, hover over **Preview only** for details and click **100%** to retry. In Photoshop, hover over disabled **Apply** for guidance.
+
+## M8.2 candidate · Closing, saving and exporting
+
+Desktop marks unsaved work with an asterisk in the title. Save session keeps editable curves, unfinished traces and sampling settings. **Export preview PNG** writes the interactive RGB8 or RGBA8 raster without overlays or an embedded ICC profile. The tooltip and save dialog show the dimensions. **Export full resolution** renders at original dimensions. Neither image command clears the asterisk.
+
+Opening another photo or session, closing the photo and closing the window offer the same choices when work is unsaved. **Save** continues only after verification succeeds. **Discard** continues without saving. **Cancel** or Esc keeps the current work. If Save is unavailable, cancel the prompt and finish, revert or correct the pending edit. During a save, export or render, use the cancellation button or Esc before closing.
+
+In Photoshop the title identifies the active target. **Apply** submits the full-resolution correction. **Discard and return** exits immediately without writing. The window close button asks before discarding edits. The prompt offers no file commands.
+
+In compact windows scroll Properties to reach all straightening controls. Hover over a shortened status message to see the full text.
+
+## M8.1 · Saving a correction
+
+Desktop now saves interpolation and anti-aliasing with the correction. Reopening a version 2 session restores both settings. Keep the original photo. Older version 1 files lack those choices, so the editor announces that it selected Catmull–Rom with anti-aliasing on. Check the settings before exporting. **Save to a new name** to keep the earlier file usable in M7, which cannot read version 2.
+
+In either editor, press Enter or click Set to accept a typed radius. Press Esc in the radius box to restore the last accepted value. Until then Desktop disables Save session, Apply preview and Export full resolution. Photoshop disables Apply. After reverting or accepting, all other eligibility checks still apply. Desktop can export an unchanged photo. Photoshop needs a deformation.
+
 ## v0.1 exit review before implementation
 
 The [roadmap](prd.md#16-release-roadmap) feasibility evidence is sufficient to start standalone work. Formal release sign-off remains open.

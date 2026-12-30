@@ -14,23 +14,25 @@ public partial class Editor
     internal bool ViewShortcut(Key key,ModifierKeys modifiers,bool repeat=false)
     {
         if (State==null || loading || drag!=null || pan!=null || referenceDrag>=0) return false;
-        bool ctrl=modifiers==ModifierKeys.Control;
-        if (!ctrl && modifiers is not (ModifierKeys.None or ModifierKeys.Shift)) return false;
-        // O and F cannot be part of a numeric radius. View commands also work
-        // while the radius box has focus, without committing its pending value.
-        if (key==Key.F)
+        var command=Lookup(key,modifiers);
+        if (Radius.IsKeyboardFocusWithin && !modifiers.HasFlag(ModifierKeys.Control)) return false;
+        if (command==Command.Fit)
         {
             if (!repeat) Fit(this,new RoutedEventArgs());
         }
-        else if (ctrl && key is Key.D1 or Key.NumPad1)
+        else if (command==Command.Actual)
         {
             if (!repeat) Actual(this,new RoutedEventArgs());
         }
-        else if (key==Key.P && Draw.IsEnabled && !Radius.IsKeyboardFocusWithin)
+        else if (command==Command.Selection && ZoomSelection.IsEnabled)
+        {
+            if (!repeat) ZoomCurve(this,new RoutedEventArgs());
+        }
+        else if (command==Command.Draw && Draw.IsEnabled && !Radius.IsKeyboardFocusWithin)
         {
             if (!repeat) StartDrawing();
         }
-        else if (key==(ctrl ? Key.B : Key.O))
+        else if (command==Command.Original)
         {
             if (!repeat && !Canvas.Compare)
             {

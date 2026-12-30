@@ -63,6 +63,7 @@ internal static class ApplyTrial
         async Task Bind(double y,bool protect)
         {
             window.AddAnchor(new(w*.2,y));
+            Check(!apply.IsEnabled && apply.ToolTip.ToString()!.Contains("trace"),"Unfinished trace explanation");
             window.AddAnchor(new(w*.8,y));
             Press(window.Finish);
             Press(protect ? window.Guard : window.BindButton);
@@ -87,6 +88,7 @@ internal static class ApplyTrial
             Press(window.Draw);
         }
         await Bind(h*.4,false);
+        Check(apply.ToolTip.ToString()!.Contains("target"),"Identity explanation");
         var middle=canvas.View.Screen(new(w*.5,h*.4));
         Check(window.BeginDrag(middle),"Grab target");
         window.UpdateDrag(middle+new P(0,8)*canvas.View.Scale,ModifierKeys.Control);
@@ -94,21 +96,43 @@ internal static class ApplyTrial
         window.EndDrag();
         await window.Pending;
         Check(apply.IsEnabled && !canvas.Invalid,window.Status.Text);
-        Press(window.Undo);
+        Check(window.HandleShortcut(Key.Z,ModifierKeys.Control),"Undo drag");
+        Check(window.HandleShortcut(Key.Z,ModifierKeys.Control,true),"Repeated undo");
         await window.Pending;
         Check(!apply.IsEnabled,"Undo must disable Apply");
-        Press(window.Redo);
+        Check(window.HandleShortcut(Key.Y,ModifierKeys.Control),"Redo drag");
         await window.Pending;
         Check(apply.IsEnabled,"Redo must re-enable Apply");
         var state=canvas.State!;
         if (w==1537)
         {
+            window.Close();
+            Check(window.IsVisible && window.LeavePrompt.IsVisible && !window.LeaveSave.IsVisible &&
+                !apply.IsEnabled,"Protect accidental Photoshop close");
+            Press(window.LeaveCancel);
+            await window.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.Background);
+            Check(apply.IsEnabled && canvas.State==state && window.CompletedOutput==null,"Cancel Photoshop close");
             window.MethodPicker.SelectedIndex=1;
             window.AntiAlias.IsChecked=false;
-            window.Radius.Text="invalid";
-            Check(!apply.IsEnabled,"Uncommitted radius");
-            window.Radius.Text="Full";
-            Check(apply.IsEnabled,"Restored radius");
+            Check(window.HandleShortcut(Key.Z,ModifierKeys.Control) && window.AntiAlias.IsChecked==true &&
+                window.MethodPicker.SelectedIndex==1 && window.HandleShortcut(Key.Z,ModifierKeys.Control) &&
+                window.MethodPicker.SelectedIndex==0 && canvas.State==state && apply.IsEnabled,"Apply sampling Undo");
+            Check(window.HandleShortcut(Key.Y,ModifierKeys.Control) && window.MethodPicker.SelectedIndex==1 &&
+                window.HandleShortcut(Key.Y,ModifierKeys.Control) && window.AntiAlias.IsChecked==false &&
+                canvas.State==state && apply.IsEnabled,"Apply sampling Redo");
+            foreach (var text in new[]{"99","invalid"})
+            {
+                window.Radius.Focus();
+                window.Radius.Text=text;
+                Check(!window.HandleShortcut(Key.F,0) && !window.HandleShortcut(Key.Space,0) &&
+                    !window.HandleShortcut(Key.Z,ModifierKeys.Control) && !window.Undo.IsEnabled,"Radius keyboard focus");
+                Check(!apply.IsEnabled && window.Status.Text.Contains("Esc"),"Uncommitted radius");
+                await window.ApplyToHost();
+                Check(window.CompletedOutput==null && canvas.State==state,"Pending Apply changed session");
+                Check(window.HandleShortcut(Key.Escape,0) && window.Radius.Text=="Full","Radius revert");
+                Check(apply.IsEnabled && !window.SaveSession.IsEnabled && !window.FullExport.IsEnabled &&
+                    !window.ApplyPreview.IsEnabled,"Restored host-only output");
+            }
             Press(window.GridButton);
         }
         var method=(Interpolation)window.MethodPicker.SelectedIndex;

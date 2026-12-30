@@ -20,7 +20,6 @@ public partial class Editor
         GridButton.Background=Canvas.ShowGrid?Brushes.SteelBlue:Brushes.DimGray;
         TwoPoints.Content=Canvas.References==null ? "Two references…" : "Straighten through points";
         TwoPoints.IsEnabled=idle && (Directions.IsEnabled || Canvas.References!=null);
-        InfluenceControls.IsEnabled=Directions.IsEnabled;
         var feature=Canvas.Selected<0 ? null : State!.Features[Canvas.Selected];
         if (!ReferenceEquals(feature,displayedFeature))
         {
@@ -28,16 +27,42 @@ public partial class Editor
             ResetInput();
         }
         FullRadius.IsEnabled=feature?.Radius!=null;
-        ClosePhoto.IsEnabled=idle && State!=null;
-        bool settled=ClosePhoto.IsEnabled && Canvas.Draft==null && Canvas.First==null &&
-            Canvas.References==null && !Canvas.Invalid;
-        HostApply.IsEnabled=settled && CanApply;
-        ResetAll.IsEnabled=settled && State!.Features.Length>0;
-        FullExport.IsEnabled=ApplyPreview.IsEnabled=settled;
+        ClosePhoto.IsEnabled=capture==null && idle && State!=null;
+        ResetAll.IsEnabled=!RadiusPending && Settled && State!.Features.Length>0;
+        UpdateOutput();
+    }
+
+    private bool Settled => Idle && State!=null && Canvas.Draft==null && Canvas.First==null &&
+        Canvas.References==null && !Canvas.Invalid;
+    private bool RadiusPending => Radius.Text!=CurrentRadius;
+    private const string RadiusHint="Press Enter in the radius box to set the value or Esc to revert.";
+    private const string RadiusError="Enter a positive radius in original pixels.";
+
+    private void UpdateOutput()
+    {
+        UpdateUnsavedTitle();
+        UpdateHistoryButtons();
+        bool desktop=capture==null && !RadiusPending;
+        SaveSession.IsEnabled=desktop && Idle && State!=null && Canvas.References==null &&
+            !Canvas.Invalid && (Canvas.Draft==null || Canvas.Selected<0);
+        FullExport.IsEnabled=ApplyPreview.IsEnabled=desktop && Settled;
+        HostApply.IsEnabled=CanApply;
+        if (RadiusPending)
+        {
+            SaveSession.ToolTip=FullExport.ToolTip=ApplyPreview.ToolTip=HostApply.ToolTip=RadiusHint;
+            return;
+        }
+        bool nearLimit=SaveSession.IsEnabled && SessionFile.CheckCapacity(State!,Canvas.Draft);
+        SaveSession.ToolTip=nearLimit ? "Approaching the editable session limit. Save now before making more changes."
+            : BindingFor(Command.Save).Hint;
+        SaveSession.Content=nearLimit ? "Save soon…" : "Save session…";
+        if (applyPipe!=null) HostApply.ToolTip=ApplyBlockedReason ?? (capture!.Photo.HasAlpha
+            ? "Replace the active layer’s pixels and transparency in Photoshop."
+            : "Apply the full-resolution correction to the background in Photoshop.");
         FullExport.ToolTip=State==null ? "Export a new full-resolution PNG or JPEG"
             : $"New {State.Photo.Width} × {State.Photo.Height} {State.Photo.Format} PNG{(State.Photo.Depth==16 || State.Photo.HasAlpha ? ", TIFF" : "")} or RGB8 JPEG · {MethodPicker.SelectedItem}";
         ApplyPreview.ToolTip=State==null ? "Save a separate RGB8 preview PNG"
-            : $"New {State.Photo.RasterWidth} × {State.Photo.RasterHeight} {(State.Photo.HasAlpha ? "RGBA8" : "RGB8")} PNG, without overlays or profile";
+            : $"New {State.Photo.RasterWidth} × {State.Photo.RasterHeight} {(State.Photo.HasAlpha ? "RGBA8" : "RGB8")} PNG, without overlays or an embedded ICC profile";
     }
 
     private void ToggleGrid(object sender,RoutedEventArgs e)
@@ -53,8 +78,13 @@ public partial class Editor
 
     private void RadiusChanged(object sender,RoutedEventArgs e)
     {
-        if (applyPipe!=null) HostApply.IsEnabled=CanApply;
-        Radius.Foreground=Radius.Text==CurrentRadius ? Brushes.White : Brushes.Gold;
+        Refresh();
+        Radius.Foreground=RadiusPending ? Brushes.Gold : Brushes.White;
+        if (RadiusPending || Status.Text is RadiusHint or RadiusError)
+        {
+            Status.Foreground=Brushes.Gainsboro;
+            Status.Text=RadiusPending ? RadiusHint : "";
+        }
     }
 
     private void CommitRadius(object sender,RoutedEventArgs e)
@@ -65,7 +95,7 @@ public partial class Editor
              !double.TryParse(input,NumberStyles.Float,CultureInfo.InvariantCulture,out r)) ||
             !double.IsFinite(r) || r<=0)
         {
-            Refresh("Enter a positive radius in original pixels.",true);
+            Refresh(RadiusError,true);
             Radius.SelectAll();
             return;
         }
@@ -115,18 +145,15 @@ public partial class Editor
 
     private void ResetSession(object sender,RoutedEventArgs e)
     {
+        if (drawing) anchors.KeepSampling(history,priorSelection);
         drawing=false;
         anchors.Clear();
         Manage((s,_,_)=>new Session(s.Photo),"All curves cleared. Undo to restore.");
     }
 
-    private void CancelSession(object sender,RoutedEventArgs e)
+    private async void CancelSession(object sender,RoutedEventArgs e)
     {
-        if (capture!=null) return;
-        if ((State!.Features.Length>0 || Canvas.First!=null || history.CanRedo) &&
-            MessageBox.Show(this,"Discard all curves and editing history?","Cancel session",
-                MessageBoxButton.OKCancel,MessageBoxImage.Question,MessageBoxResult.Cancel)!=MessageBoxResult.OK) return;
-        ClearSession();
+        if (capture==null && ClosePhoto.IsEnabled && await MayLeave()) ClearSession();
     }
 
     internal void ClearSession()
@@ -136,6 +163,7 @@ public partial class Editor
         history.Clear();
         anchors.Clear();
         adjacent=transaction=null;
+        ResetInput();
         List.SelectedIndex=-1;
         List.Items.Clear();
         Canvas.Selected=referenceDrag=-1;
@@ -147,18 +175,19 @@ public partial class Editor
         ResetColors();
         Canvas.ShowSources=Canvas.ShowGrid=Canvas.Hidden=Canvas.Invalid=drawing=false;
         Metadata.Text="";
+        savedEdit=null;
         photoName="";
         Title="Curve Warp";
-        Refresh("Session cancelled. The original file is unchanged.");
+        Refresh("Photo closed. The original file is unchanged.");
     }
 
     private void ExportPreview(object sender,RoutedEventArgs e)
     {
-        if (capture!=null) return;
+        if (capture!=null || RadiusPending || !ApplyPreview.IsEnabled) return;
         var photo=State!.Photo;
         var dialog=new SaveFileDialog
         {
-            Title=$"Save preview only · {photo.RasterWidth} × {photo.RasterHeight} {(photo.HasAlpha ? "RGBA8" : "RGB8")} · no embedded profile",
+            Title=$"Export preview PNG · {photo.RasterWidth} × {photo.RasterHeight} {(photo.HasAlpha ? "RGBA8" : "RGB8")} · no embedded profile",
             Filter="Preview PNG|*.png",FileName="Curve Warp preview.png",OverwritePrompt=false
         };
         if (ChooseNewImage(dialog,false) is not string path) return;
@@ -167,12 +196,12 @@ public partial class Editor
             SavePreview(path);
             Refresh($"Saved {photo.RasterWidth} × {photo.RasterHeight} preview PNG · {path}");
         }
-        catch (Exception ex) { Refresh(ex.Message,true); ExportFailed(path,ex.Message); }
+        catch (Exception ex) { string reason=Guidance.Failure(Work.Export,ex); Refresh(reason,true); ExportFailed(path,reason); }
     }
 
     internal void SavePreview(string path)
     {
-        if (!ApplyPreview.IsEnabled || State==null || Canvas.Invalid || busy)
+        if (!ApplyPreview.IsEnabled || State==null || RadiusPending || !Settled)
             throw new InvalidOperationException("Finish a valid edit before saving a preview.");
         if (PhotoExport.DestinationError(path,false) is string reason) throw new IOException(reason);
         var encoder=new PngBitmapEncoder();

@@ -64,6 +64,49 @@ static int16 transfer(FilterRecord& r, const Target& t, const BYTE* pixels, BYTE
     return r.abortProc && r.abortProc() ? userCanceledErr : noErr;
 }
 
+#ifdef LAYER_ROLLBACK
+// FR-HOST-013. Diagnostic build only. Invert all four planes in a private
+// copy and reuse the M6d.2 halfway checkpoint in the real tile writer.
+int16 interruptLayer(FilterRecord& r, bool cancel, int& completed, int& total)
+{
+    completed = total = 0;
+    if (captureChannels(r) != 4 || !validTarget(r)) return filterBadMode;
+    const VRect box = r.bigDocumentData->filterRect32;
+    const int depth = r.depth;
+    Capture input = {};
+    const wchar_t* reason = NULL;
+    int16 result = input.read(r, reason);
+    if (result) return result;
+    Target target = {};
+    target.width = box.right-box.left;
+    target.height = box.bottom-box.top;
+    target.stride = input.info.stride;
+    target.length = input.info.length;
+    total = ((target.width+255)/256)*((target.height+255)/256);
+    if (total < 2) return filterBadParameters;
+    BYTE* data = static_cast<BYTE*>(MapViewOfFile(input.mapping, FILE_MAP_COPY, 0, 0, target.length));
+    if (!data) return memFullErr;
+    if (depth == 8)
+        for (DWORD i=0; i<target.length; ++i) data[i] = 255-data[i];
+    else
+    {
+        uint16* words = reinterpret_cast<uint16*>(data);
+        for (DWORD i=0; i<target.length/2; ++i) words[i] = 32768-words[i];
+    }
+    result = filterBadParameters;
+    if (r.depth == depth && captureChannels(r)==4 && validTarget(r) &&
+        !memcmp(&box,&r.bigDocumentData->filterRect32,sizeof(box)))
+    {
+        bool interrupted = false;
+        result = transfer(r,target,data,cancel ? 3 : 4,&interrupted);
+        r.bigDocumentData->outRect32 = VRect();
+        if (interrupted) completed = (total+1)/2;
+    }
+    UnmapViewOfFile(data);
+    return result == noErr ? filterBadParameters : result;
+}
+#endif
+
 int16 Output::publish(FilterRecord& r, HANDLE input, BYTE mode)
 {
 #ifdef RGB_APPLY

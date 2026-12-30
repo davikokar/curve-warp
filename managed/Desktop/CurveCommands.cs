@@ -40,6 +40,7 @@ public partial class Editor
     // Structural operations publish their selection, geometry and raster together.
     private void Manage(Func<Session,int,CancellationToken,Session> change,string message,bool unbind=false)
     {
+        if (RadiusPending) { Refresh(RadiusHint); return; }
         var before=new Frame(State!,Canvas.Preview!);
         int id=Canvas.Selected;
         var original=Canvas.Original!;
@@ -48,7 +49,7 @@ public partial class Editor
         Refresh("Updating curves…");
         queue.Submit(token=>
         {
-            var next=change(before.State,id,token);
+            var next=CheckSession(change(before.State,id,token),unbind ? before.State.Features[id].Path : null);
             var image=next.Map==before.State.Map ? before.Image :
                 next.Map.Identity ? original : PreviewBitmap(next,token);
             return new(next,image);
@@ -62,17 +63,15 @@ public partial class Editor
             Canvas.Draft=unbind ? before.State.Features[id].Path : null;
             Canvas.First=Canvas.Draft?.Parts[0].A;
             if (unbind) Canvas.Hidden=false;
-            history.Record(new(before.State.Capture(),id),
-                new(frame.State.Capture(),selected,Canvas.Draft,Canvas.First));
+            history.Record(Snapshot(before.State,id),
+                Snapshot(frame.State,selected) with { Draft=Canvas.Draft,First=Canvas.First });
             DisplayFeatures(frame,selected);
             Refresh(message);
         },ex=>
         {
             busy=false;
             transaction=null;
-            string reason=ex.Message.StartsWith("Incompatible") || ex.Message.StartsWith("Foldover")
-                ? "Check the other curves, fixed edges and protection. Try a larger influence radius."
-                : ex.Message;
+            string reason=Guidance.Edit(ex);
             Refresh($"Change rejected. {reason} Previous correction retained.",true);
         });
     }
@@ -94,7 +93,9 @@ public partial class Editor
         try
         {
             var before=Unbound();
-            Canvas.Draft=change(Canvas.Draft!);
+            var candidate=change(Canvas.Draft!);
+            if (!AcceptDraft(candidate)) return;
+            Canvas.Draft=candidate;
             Canvas.First=Canvas.Draft.Parts[0].A;
             history.Record(before,Unbound());
             StartPreparation(State!,Canvas.Draft);
@@ -105,7 +106,7 @@ public partial class Editor
 
     internal ContextMenu? AnchorMenu(P screen)
     {
-        if (State==null || busy || drawing || Canvas.Hidden || Canvas.Invalid || Canvas.References!=null)
+        if (State==null || RadiusPending || busy || drawing || Canvas.Hidden || Canvas.Invalid || Canvas.References!=null)
             return null;
         // Decide on press, before mouse capture. Only the active trace displays anchors.
         bool HitsAnchor(Trace path) => path.Controls().Any(c=>c.Id.Slot is 0 or 3 &&

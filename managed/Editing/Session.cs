@@ -32,7 +32,11 @@ public sealed record Feature(Trace Path,bool Protected,Trace SourcePath,bool Vis
 // Structural changes can depend on an earlier accepted map. Retain only
 // geometry, never a chain of live solver sessions, previews or input events.
 internal enum Change { Binding, Protection, Target, Modes, Split, Reset, Radius, Conversion, Removal }
-internal sealed record GeometryChange(Change Kind,int Id,Trace? Trace=null,double? Value=null,int? Part=null);
+internal sealed record GeometryChange(Change Kind,int Id,Trace? Trace=null,double? Value=null,int? Part=null)
+{
+    // Runtime-only baseline for cancelling redundant mode changes, never serialized.
+    internal Trace? BeforeModes { get; init; }
+}
 
 // Snapshots share read-only pixels and maps. Forked solves must run serially.
 public sealed class Session
@@ -147,14 +151,37 @@ public sealed class Session
     }
 
     public Session Edit(int id,Trace path,CancellationToken token=default,bool allowApproximation=true)
+        => EditCore(id,path,token,allowApproximation,false);
+
+    internal Session ReplayModes(int id,Trace path,CancellationToken token)
+        => EditCore(id,path,token,true,true);
+
+    private Session EditCore(int id,Trace path,CancellationToken token,bool allowApproximation,bool replay)
     {
         token.ThrowIfCancellationRequested();
         var feature=Movable(id);
         if (allowApproximation && feature.Path.Parts.AsSpan().SequenceEqual(path.Parts.AsSpan()) &&
             feature.Path.Knots.AsSpan().SequenceEqual(path.Knots.AsSpan()))
-            return EditHistory.Same(feature.Path,path) ? this :
-                new(Photo,Features.SetItem(id,feature with { Path=path }),engine,pixels,
-                    Append(new(Change.Modes,feature.Id,path)));
+        {
+            if (EditHistory.Same(feature.Path,path)) return this;
+            // Mode-only commands have no solver effect. Only compact the trailing run,
+            // so no binding ID (derived from its record position) can move. During
+            // replay preserve every record, including old consecutive mode changes.
+            var records=Geometry;
+            var before=feature.Path;
+            if (!replay)
+            {
+                for (int n=records.Count-1;n>=0 && records[n].Kind==Change.Modes;n--)
+                {
+                    if (records[n].Id!=feature.Id) continue;
+                    before=records[n].BeforeModes!;
+                    records=records.RemoveAt(n);
+                }
+            }
+            if (!EditHistory.Same(before,path))
+                records=records.Add(new(Change.Modes,feature.Id,path){ BeforeModes=before });
+            return new(Photo,Features.SetItem(id,feature with { Path=path }),engine,pixels,records);
+        }
         return SetTarget(id,path,allowApproximation,token);
     }
 

@@ -425,7 +425,15 @@ public sealed class BezierSession
                     targets.Add(r.Offset ? s.Initial+p : p);
                 }
             }
-            accepted = prepared!.Solve(targets.ToArray(),token,metric,out iterations);
+            try { accepted = prepared!.Solve(targets.ToArray(),token,metric,out iterations); }
+            catch (ConstraintConflictException conflict)
+            {
+                var p=conflict.Location;
+                conflict.FixedEdge=p.X==0 || p.X==width || p.Y==0 || p.Y==height;
+                conflict.CurveNumbers=Enumerable.Range(0,curves.Count)
+                    .Where(i=>curves[i].Samples.Any(s=>s.Source==p)).Select(i=>i+1).ToArray();
+                throw;
+            }
             (error,protection)=CheckCurves(accepted,Requested,limit,token);
         }
         if (error>limit) throw new CurveAccuracyException("The saved binding exceeds the requested precision.");

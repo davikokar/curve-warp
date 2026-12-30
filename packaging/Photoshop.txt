@@ -1,0 +1,9 @@
+Curve Warp for Photoshop CS6 x64 | Internal qualification only
+Keep this notice and the accompanying license together with the package.
+The editor requires the x64 .NET 9 Windows Desktop Runtime. It is not bundled.
+CSparse.NET 4.4.1, Copyright Christian Woltering 2012-2026, LGPL-2.1-only.
+See Licenses/LGPL-2.1.txt. CSparse.dll is separate and unmodified.
+Upstream revision
+https://github.com/wo80/CSparse.NET/tree/c05df7b5da65314ed01f42c62f93808cf4781902
+No Adobe host or SDK installation is supplied.
+Do not distribute externally. Source delivery and license review are pending.

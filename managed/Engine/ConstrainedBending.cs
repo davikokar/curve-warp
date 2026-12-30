@@ -3,6 +3,14 @@ using CurveWarp.Numerics;
 
 namespace CurveWarp.Deformation;
 
+public sealed class ConstraintConflictException(Point point,Point achieved,Point requested)
+    : ArgumentException($"Incompatible or unresolved constraint at {point}, achieved {achieved}, requested {requested}.")
+{
+    public Point Location { get; }=point;
+    public IReadOnlyList<int> CurveNumbers { get; internal set; }=[];
+    public bool FixedEdge { get; internal set; }
+}
+
 // The mesh and bending energy are fixed by image geometry and protection.
 // Each sampled moving constraint eliminates one variable if independent.
 // The resulting matrix is a congruence Z^T Q Z with full column rank Z.
@@ -174,7 +182,7 @@ internal sealed class ConstrainedBending : ISparseSystem
             var (u,v) = mesh.Source(face).Coordinates(samples[i]);
             var moved = samples[i]+Get(face.A)*(1-u-v)+Get(face.B)*u+Get(face.C)*v;
             if (!((moved-targets[i]).Length <= 1e-7))
-                throw new ArgumentException($"Incompatible or unresolved constraint at {samples[i]}, achieved {moved}, requested {targets[i]}.");
+                throw new ConstraintConflictException(samples[i],moved,targets[i]);
         }
         return new Mapping(mesh,Get);
     }

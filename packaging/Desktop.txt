@@ -1,0 +1,35 @@
+Curve Warp Desktop | M7 | Windows x64 | Internal acceptance build
+
+Extract the whole ZIP to a new folder. Open CurveWarp.Desktop.exe.
+Keep all its files together. No administrator account, internet connection,
+Photoshop, Adobe SDK or separate .NET installation is required.
+
+Choose Open photo. Trace a feature, finish the curve, then choose Bind curve.
+Drag a target point to reshape the image. Use Protect feature on another
+trace to keep that feature in place. Use Undo to reverse an edit.
+
+Ctrl+Z and Ctrl+Y step through geometry, interpolation and anti-aliasing.
+Commit a typed radius with Enter or revert with Esc. JPEG is lossy.
+Save session stores editable instructions in a .curvewarp file. Keep the
+unchanged original photo. Open session may ask you to locate it.
+Choose Export full resolution and a NEW filename. Esc cancels rendering.
+After a failed or cancelled export, keep the editor open and retry.
+
+Input: single RGB8 JPEG, BMP or PNG, RGB16 PNG or TIFF, straight RGBA8
+or RGBA16 PNG or TIFF. Use flattened files and normal EXIF orientation.
+Some layouts and color profiles are unsupported. Keep your originals.
+PNG preserves supported depth and transparency. Uncompressed TIFF output
+is available for RGB16 and RGBA. JPEG is lossy RGB8 and puts alpha on white.
+Large files need extra RAM, disk space and time for verified output.
+
+Keep photos, sessions and exports outside this folder. To remove this
+portable copy, close it and remove only its extracted program folder.
+Leave any Photoshop plug-in folder alone.
+
+Components
+Microsoft .NET and Windows Desktop 9.0.10 x64. See Licenses.
+CSparse.NET 4.4.1, Copyright Christian Woltering 2012-2026, LGPL-2.1-only.
+CSparse.dll is a separate, unmodified library. See Licenses/LGPL-2.1.txt.
+Source revision:
+https://github.com/wo80/CSparse.NET/tree/c05df7b5da65314ed01f42c62f93808cf4781902
+This trial is for local evaluation. External distribution review is pending.

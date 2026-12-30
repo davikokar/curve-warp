@@ -18,9 +18,9 @@ public partial class Editor
     private async void ExportFull(object sender,RoutedEventArgs e)
     {
         if (capture!=null) return;
-        if (Radius.Text!=CurrentRadius)
+        if (RadiusPending)
         {
-            Refresh("Set the edited radius or press Esc in the radius box before export.",true);
+            Refresh(RadiusHint,true);
             return;
         }
         if (State==null) return;
@@ -36,13 +36,19 @@ public partial class Editor
         };
         if (ChooseNewImage(dialog,true,depth,photo.HasAlpha) is string path)
         {
-            if ((depth==16 || photo.HasAlpha) && PhotoExport.Format(path)=="JPEG" &&
-                MessageBox.Show(this,photo.HasAlpha
-                    ? "JPEG replaces transparency with white and saves a lossy 8-bit copy. Continue?"
-                    : "JPEG reduces the rendered photograph to 8 bits per channel and uses lossy compression. Continue?",
+            if (JpegWarning(path,depth,photo.HasAlpha) is string warning &&
+                MessageBox.Show(this,warning,
                     "Export RGB8 JPEG",MessageBoxButton.YesNo,MessageBoxImage.Information,MessageBoxResult.No)!=MessageBoxResult.Yes) return;
             await SaveFull(path,reason=>ExportFailed(path,reason));
         }
+    }
+
+    internal static string? JpegWarning(string path,int depth,bool alpha)
+    {
+        if (PhotoExport.Format(path)!="JPEG") return null;
+        var changes=alpha ? " Transparency will be composited on white." : "";
+        if (depth==16) changes+=" Color depth will be reduced from 16 to 8 bits per channel.";
+        return "JPEG uses lossy compression."+changes+" Save as JPEG?";
     }
 
     internal static string OutputPath(string path,int filterIndex) =>
@@ -67,14 +73,13 @@ public partial class Editor
 
     internal Task SaveFull(string path,Action<string>? onFailure=null)
     {
-        if (!FullExport.IsEnabled || State==null || Canvas.Invalid ||
-            busy || loading || Radius.Text!=CurrentRadius)
+        if (!FullExport.IsEnabled || State==null || !Settled || RadiusPending)
             throw new InvalidOperationException("Finish a valid edit before export.");
         var snapshot=State;
         var inspectionAtStart=inspectionSource;
         var method=Method;
         bool antiAlias=AntiAlias.IsChecked==true;
-        return RunSessionWork("Checking final geometry…",async token=>
+        return RunSessionWork(Work.Export,"Checking final geometry…",async token=>
         {
             IProgress<string> progress=new Progress<string>(message=>{
                 if (sessionWork?.Token==token && !token.IsCancellationRequested) Status.Text=message+" · Esc cancels";
@@ -83,7 +88,7 @@ public partial class Editor
             var cached=inspectionAtStart?.Decoded;
             await Task.Run(()=>PhotoExport.Save(snapshot,path,token,progress.Report,method,antiAlias,cached),token);
             return $"Saved {snapshot.Photo.Width} × {snapshot.Photo.Height} {(PhotoExport.Format(path)=="JPEG" ? "RGB8" : snapshot.Photo.Format)} {PhotoExport.Format(path)} · {path}";
-        },onFailure,keepInspection:true);
+        },onFailure,keepInspection:true,cancelLabel:"Cancel export");
     }
 }
 

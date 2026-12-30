@@ -4,21 +4,36 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using CurveWarp.Geometry;
+using CurveWarp.Imaging;
 
 namespace CurveWarp.Editing;
 
+public sealed class SessionLimitException(string message) : IOException(message);
+
 public sealed record SessionDocument(Session State,int Selected=-1,Trace? Draft=null,Point? First=null,
-    bool Drawing=false,bool Grid=false,bool Sources=false,bool Hidden=false);
+    bool Drawing=false,bool Grid=false,bool Sources=false,bool Hidden=false,
+    Interpolation Method=Interpolation.CatmullRom,bool AntiAlias=true);
 
 // A versioned data format. Only the two expected entries are read, in memory.
 // File names in the manifest are labels and are never resolved as paths.
 public sealed class SessionFile
 {
-    private const int Version=1, MaxData=8*1024*1024, MaxManifest=4096;
+    private const int Version=2, MaxData=8*1024*1024, MaxManifest=4096;
+    private const int MaxRecords=512, MaxActive=64, MaxTraceParts=1024, MaxParts=16384;
     private sealed record Manifest(int Version,string OriginalName,int Width,int Height,int RasterWidth,
         int RasterHeight,string OriginalHash,string DataHash,string FeatureHash,string PreviewHash,double ErrorBound);
     private sealed record Configuration(GeometryChange[] Geometry,int[] Invisible,int? Selected,
         Trace? Draft,Point? First,bool Drawing,bool Grid,bool Sources,bool Hidden);
+    // Keep the strict v1 payload intact. The v2 wrapper requires both sampling fields.
+    private sealed record Correction(Configuration Editor,string Interpolation,bool AntiAlias);
+    private static string MethodName(Interpolation method)=>method switch
+    {
+        Interpolation.CatmullRom=>"catmull-rom",
+        Interpolation.Bilinear=>"bilinear",
+        Interpolation.Mitchell=>"mitchell",
+        Interpolation.Lanczos3=>"lanczos3",
+        _=>throw new InvalidDataException("Unsupported interpolation method.")
+    };
     private static readonly JsonSerializerOptions Options=new()
     {
         MaxDepth=20,IgnoreReadOnlyProperties=true,
@@ -39,7 +54,18 @@ public sealed class SessionFile
     };
     private readonly Manifest manifest;
     private readonly Configuration config;
-    private SessionFile(Manifest header,Configuration data) => (manifest,config)=(header,data);
+    private readonly Interpolation method;
+    private readonly bool antiAlias;
+    public bool UsesLegacyDefaults => manifest.Version==1;
+    private SessionFile(Manifest header,Correction data)
+    {
+        manifest=header;
+        config=data.Editor;
+        antiAlias=data.AntiAlias;
+        foreach (var candidate in Enum.GetValues<Interpolation>())
+            if (MethodName(candidate)==data.Interpolation) { method=candidate; return; }
+        throw new InvalidDataException("Unsupported interpolation method in this session.");
+    }
     public string OriginalName => manifest.OriginalName;
     public int Width => manifest.Width;
     public int Height => manifest.Height;
@@ -62,6 +88,31 @@ public sealed class SessionFile
         Require(string.Equals(Path.GetExtension(path),".curvewarp",StringComparison.OrdinalIgnoreCase),
             "Choose a .curvewarp file.");
 
+    // Desktop calls this before publishing an edit. Do not serialize the session
+    // or replay a solver on every pointer move. In v2 even 16,384 cubics with
+    // eight 25-character doubles, JSON keys, knots and modes fit below 8 MiB.
+    // Keep independent byte and structure checks on the actual file.
+    public static bool CheckCapacity(Session state,Trace? draft=null)
+    {
+        if (state.Geometry.Count>MaxRecords || state.Features.Length>MaxActive)
+            throw new SessionLimitException("Session limit reached. Save the current session before starting a new one.");
+        int parts=draft?.Parts.Length ?? 0;
+        int longest=parts;
+        foreach (var item in state.Geometry)
+        {
+            int count=item.Trace?.Parts.Length ?? 0;
+            parts+=count;
+            longest=Math.Max(longest,count);
+        }
+        // A split records a parameter instead of its resulting trace.
+        foreach (var feature in state.Features)
+            longest=Math.Max(longest,feature.Path.Parts.Length);
+        if (longest>MaxTraceParts || parts>MaxParts)
+            throw new SessionLimitException("Session segment limit reached. Save the current session or simplify the trace.");
+        return state.Geometry.Count>=MaxRecords-12 || state.Features.Length>=MaxActive-1 ||
+            longest>=MaxTraceParts-8 || parts>=MaxParts-256;
+    }
+
     public static void Save(string path,string originalName,SessionDocument document,
         CancellationToken token=default,bool replace=false)
     {
@@ -74,8 +125,9 @@ public sealed class SessionFile
             session.Features.Where(f=>!f.Visible).Select(f=>f.Id).ToArray(),
             document.Selected<0?null:session.Features[document.Selected].Id,document.Draft,
             document.First,document.Drawing,document.Grid,document.Sources,document.Hidden);
-        var data=JsonSerializer.SerializeToUtf8Bytes(config,Options);
-        Require(data.Length<=MaxData,"This session exceeds the v1 size limit.");
+        var correction=new Correction(config,MethodName(document.Method),document.AntiAlias);
+        var data=JsonSerializer.SerializeToUtf8Bytes(correction,Options);
+        Require(data.Length<=MaxData,"This session exceeds the size limit.");
         var header=new Manifest(Version,Path.GetFileName(originalName),p.Width,p.Height,p.RasterWidth,
             p.RasterHeight,Fingerprint(p),Hash(data),FeatureHash(session),Hash(session.Pixels),session.ErrorBound);
         string temp=Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!,Path.GetRandomFileName());
@@ -94,7 +146,9 @@ public sealed class SessionFile
             var verified=Read(file);
             // Verify the serialized geometry against the live result before
             // replacing a previous save. No cached session is reused.
-            verified.Restore(p,token);
+            var restored=verified.Restore(p,token);
+            Require(restored.Method==document.Method && restored.AntiAlias==document.AntiAlias,
+                "Could not verify saved rendering settings.");
             file.Dispose();
             token.ThrowIfCancellationRequested();
             File.Move(temp,path,replace);
@@ -134,8 +188,8 @@ public sealed class SessionFile
         {
             var root=json.RootElement;
             Require(root.ValueKind==JsonValueKind.Object && root.TryGetProperty("Version",out var number) &&
-                number.ValueKind==JsonValueKind.Number && number.TryGetInt32(out int version) && version==Version,
-                "Unsupported Curve Warp session version. This build reads version 1.");
+                number.ValueKind==JsonValueKind.Number && number.TryGetInt32(out int version) && version is 1 or Version,
+                "Unsupported Curve Warp session version. This build reads versions 1 and 2.");
         }
         var header=Parse<Manifest>(metadata);
         Require(header.Width>0 && header.Height>0 && header.RasterWidth is >0 and <=1024 &&
@@ -144,8 +198,10 @@ public sealed class SessionFile
             header.OriginalName.IndexOfAny(Path.GetInvalidFileNameChars())<0 &&
             header.OriginalHash.Length==64 && header.FeatureHash.Length==64 && header.PreviewHash.Length==64);
         var bytes=Entry("curves.json",MaxData);
-        Require(Hash(bytes)==header.DataHash,"Session geometry is damaged.");
-        var data=Parse<Configuration>(bytes);
+        Require(Hash(bytes)==header.DataHash,"Session data is damaged.");
+        var data=header.Version==1
+            ? new Correction(Parse<Configuration>(bytes),MethodName(Interpolation.CatmullRom),true)
+            : Parse<Correction>(bytes);
         var result=new SessionFile(header,data);
         result.Validate();
         return result;
@@ -173,12 +229,12 @@ public sealed class SessionFile
 
     private void Validate()
     {
-        Require(config.Geometry.Length<=512 && config.Invisible.Length<=64,"Too many session records.");
+        Require(config.Geometry.Length<=MaxRecords && config.Invisible.Length<=MaxActive,"Too many session records.");
         int parts=0;
         double extent=16.0*Math.Max(Width,Height);
         void CheckTrace(Trace path)
         {
-            Require(path.Parts.Length is >0 and <=1024 && (parts+=path.Parts.Length)<=16384,
+            Require(path.Parts.Length is >0 and <=MaxTraceParts && (parts+=path.Parts.Length)<=MaxParts,
                 "Too many curve segments.");
             Require(path.Modes.IsEmpty || path.Modes.Length==path.Parts.Length+1 &&
                 path.Modes.All(m=>Enum.IsDefined(m)));
@@ -202,7 +258,7 @@ public sealed class SessionFile
             if (item.Trace!=null) CheckTrace(item.Trace);
             if (binding)
             {
-                Require(item.Id==n+1 && item.Trace!.Knots.IsEmpty && active.Count<64,"Invalid curve ID or capture.");
+                Require(item.Id==n+1 && item.Trace!.Knots.IsEmpty && active.Count<MaxActive,"Invalid curve ID or capture.");
                 active.Add(item.Id,item.Kind==Change.Protection);
             }
             else
@@ -244,12 +300,12 @@ public sealed class SessionFile
             int i=Index(item.Id);
             int count=state.Geometry.Count;
             if (item.Kind==Change.Split)
-                Require(item.Part<state.Features[i].Path.Parts.Length && state.Features[i].Path.Parts.Length<1024);
+                Require(item.Part<state.Features[i].Path.Parts.Length && state.Features[i].Path.Parts.Length<MaxTraceParts);
             state=item.Kind switch
             {
                 Change.Binding or Change.Protection=>state.Bind(item.Trace!,item.Kind==Change.Protection,token),
                 Change.Target=>state.SetTarget(i,item.Trace!,true,token),
-                Change.Modes=>state.Edit(i,item.Trace!,token),
+                Change.Modes=>state.ReplayModes(i,item.Trace!,token),
                 Change.Split=>state.Insert(i,item.Part!.Value,item.Value!.Value),
                 Change.Reset=>state.Reset(i,token),
                 Change.Radius=>state.SetRadius(i,item.Value,token),
@@ -265,6 +321,6 @@ public sealed class SessionFile
             Hash(state.Pixels)==manifest.PreviewHash,
             "This editor could not reproduce the saved correction. The current session was kept.");
         return new(state,config.Selected is int selected?Index(selected):-1,config.Draft,config.First,
-            config.Drawing,config.Grid,config.Sources,config.Hidden);
+            config.Drawing,config.Grid,config.Sources,config.Hidden,method,antiAlias);
     }
 }

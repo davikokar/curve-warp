@@ -1,0 +1,250 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
+using CurveWarp.Desktop;
+using CurveWarp.Editing;
+using CurveWarp.Geometry;
+
+static class WorkspaceTrial
+{
+    private static void Require(bool ok,string reason)
+    {
+        if (!ok) throw new InvalidOperationException(reason);
+    }
+
+    private static void Click(Button button)
+    {
+        Require(button.IsEnabled,"Disabled "+button.Name);
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
+
+    public static void Layout(Editor editor,bool host)
+    {
+        var root=(FrameworkElement)editor.Content;
+        Require(editor.List.Items.Count==3,"Expected three curves");
+        int selected=editor.List.SelectedIndex;
+        var original=editor.Canvas.State!;
+        Require(selected>=0 && editor.InfluenceControls.IsEnabled,"Editable selection");
+        foreach (var text in new[]{"99","invalid",""})
+        {
+            editor.Radius.Text=text;
+            editor.List.SelectedIndex=(selected+1)%3;
+            Require(editor.List.SelectedIndex==selected && editor.Canvas.Selected==selected &&
+                editor.Radius.Text==text && !editor.Draw.IsEnabled && !editor.ResetAll.IsEnabled &&
+                !editor.VisibilityButton.IsEnabled && !editor.DeleteButton.IsEnabled && !editor.Guard.IsEnabled &&
+                !editor.List.IsEnabled && !editor.Directions.IsEnabled && editor.InfluenceControls.IsEnabled &&
+                !editor.HostApply.IsEnabled && !editor.FullExport.IsEnabled && !editor.SaveSession.IsEnabled &&
+                !editor.HandleShortcut(Key.P,0) && !editor.BeginDrag(editor.Canvas.View.Screen(original.Features[selected].Path.Parts[0].A)),
+                "Lost pending radius or accepted another edit");
+            Require(editor.HandleShortcut(Key.Escape,0) && editor.Canvas.State==original &&
+                editor.Radius.Text=="Full" && editor.List.IsEnabled,"Revert pending radius");
+        }
+        Console.WriteLine($"PASS pending radius preserved across selection and editing attempts host={host}");
+        foreach (var (width,height) in new[]{(1160,790),(870,630),(854,591),(1160,790)})
+        {
+            void Arrange()
+            {
+                root.Measure(new(width,height));
+                root.Arrange(new(0,0,width,height));
+                root.UpdateLayout();
+            }
+            foreach (var view in new[]{editor.FitButton,editor.ActualButton})
+            {
+                Click(view);
+                Arrange();
+                double before=editor.Canvas.ActualHeight;
+                editor.Status.Text="Write failed · "+new string('x',500)+".png";
+                Arrange();
+                Require(editor.Status.ToolTip as string==editor.Status.Text &&
+                    editor.Canvas.ActualHeight==before,"Long status resized workspace or lost text");
+                Require(editor.List.ActualHeight>=96 && editor.Canvas.ActualWidth>200,"Lost list or canvas");
+                for (int i=0;i<3;i++)
+                {
+                    var item=(ListBoxItem)editor.List.ItemContainerGenerator.ContainerFromIndex(i);
+                    Require(item!=null && item.TranslatePoint(new(),editor.List).Y+item.ActualHeight<=editor.List.ActualHeight,
+                        "Clipped curve row "+i);
+                }
+                foreach (var b in new[]{editor.Discard,editor.Redo,editor.Baseline,
+                    host ? editor.HostApply : editor.FullExport,host ? editor.ReturnToHost : editor.ClosePhoto})
+                {
+                    var p=b.TranslatePoint(new(),root);
+                    Require(b.ActualHeight>=24 && p.X>=0 && p.Y>=0 && p.X+b.ActualWidth<=width+.1 &&
+                        p.Y+b.ActualHeight<=height+.1,"Clipped "+b.Name);
+                }
+                editor.PropertiesScroll.ScrollToBottom();
+                Arrange();
+                var y=editor.TwoPoints.TranslatePoint(new(),editor.PropertiesScroll).Y;
+                Require(y>=0 && y+editor.TwoPoints.ActualHeight<=editor.PropertiesScroll.ActualHeight+.1,
+                    "Properties unreachable");
+                editor.PropertiesScroll.ScrollToTop();
+                Arrange();
+            }
+            Require(editor.HandleShortcut(Key.F1,0),"F1");
+            Arrange();
+            Require(!editor.Workspace.IsEnabled && editor.HelpPanel.Visibility==Visibility.Visible &&
+                editor.CloseHelp.ActualWidth>0,"Shortcut panel");
+            var hints=editor.HelpRows.Items.Cast<object>().Select(item=>item.ToString()!).ToArray();
+            Require(hints.Any(h=>h.Contains("Ctrl+2")) && hints.Any(h=>h.Contains("Ctrl+H")) &&
+                hints.Any(h=>h.Contains("Ctrl+O"))==!host && hints.Any(h=>h.Contains("Ctrl+S"))==!host,
+                "Shortcut scope");
+            Require(!editor.HandleShortcut(Key.Delete,0) && editor.HandleShortcut(Key.Escape,0) &&
+                editor.Workspace.IsEnabled && editor.List.Items.Count==3,"Help isolation");
+            Require(editor.HandleShortcut(Key.D2,ModifierKeys.Control),"Zoom to curve");
+            Require(editor.HandleShortcut(Key.H,ModifierKeys.Control) && editor.Canvas.Hidden &&
+                editor.HandleShortcut(Key.H,ModifierKeys.Control) && !editor.Canvas.Hidden,"Overlay toggle");
+            Require(editor.HandleShortcut(Key.B,ModifierKeys.Control) && editor.Canvas.Compare,"Original");
+            editor.DeactivateEditor(editor,EventArgs.Empty);
+            Require(!editor.Canvas.Compare,"Compare survived focus loss");
+            Console.WriteLine($"Layout host={host} {width} x {height} list={editor.List.ActualHeight:F1}");
+        }
+    }
+
+    private static async Task LimitsAndFormats(string directory,Photo photo)
+    {
+        Require(Editor.JpegWarning(Editor.OutputPath("photo.JpEg",1),8,false)?.Contains("lossy")==true &&
+            Editor.JpegWarning(Editor.OutputPath("photo",2),16,true) is string warning &&
+            warning.Contains("white") && warning.Contains("16 to 8") &&
+            Editor.JpegWarning("photo.png",16,true)==null && Editor.JpegWarning("photo.tif",16,false)==null,
+            "JPEG warnings must follow the resolved file type");
+        string file=Path.Combine(directory,"limits.curvewarp");
+        Trace Line(int y)=>new([Cubic.Line(new(45,y),new(255,y)),Cubic.Line(new(255,y),new(590,y))]);
+        var state=new Session(photo).Bind(Line(90)).Bind(Line(300));
+        for (int n=0;n<1200;n++)
+        {
+            int i=n%2;
+            state=state.Edit(i,state.Features[i].Path.ConvertJoin(1,n%4<2?Tangent.Corner:Tangent.Auto));
+        }
+        state=state.Bind(Line(400));
+        SessionFile.Save(file,"photo.png",new(state));
+        var restored=SessionFile.Open(file).Restore(photo).State;
+        Require(!SessionFile.CheckCapacity(restored) && restored.Features.Length==3 &&
+            restored.Features.Zip(state.Features).All(pair=>EditHistory.Same(pair.First.Path,pair.Second.Path)) &&
+            state.Pixels.SequenceEqual(restored.Pixels),"Compacted mode replay");
+
+        // Splits retain correspondence and cannot be coalesced like tangent modes.
+        var split=new Session(photo).Bind(Line(90));
+        for (int n=2;n<=512;n++)
+        {
+            var path=split.Features[0].Path;
+            int part=Enumerable.Range(0,path.Parts.Length).MaxBy(i=>path.Knot(i+1)-path.Knot(i));
+            split=split.Insert(0,part,.5);
+            if (n>=511)
+            {
+                Require(SessionFile.CheckCapacity(split),"Missing early warning");
+                SessionFile.Save(file,"photo.png",new(split,0),replace:true);
+            }
+        }
+        var prior=File.ReadAllBytes(file);
+        var over=split.Insert(0,0,.5);
+        try { SessionFile.Save(file,"photo.png",new(over,0),replace:true); throw new Exception("Oversize file accepted"); }
+        catch (InvalidDataException) {}
+        Require(File.ReadAllBytes(file).SequenceEqual(prior),"Oversize replacement damaged prior session");
+        var editor=new Editor();
+        await editor.OpenSessionFile(file,_=>Path.Combine(directory,"photo.png"));
+        var accepted=editor.Canvas.State!;
+        Require(editor.SaveSession.IsEnabled && accepted.Features[0].Path.Parts.Length==513,"Restore at capacity");
+        editor.InsertAnchor(0,.5);
+        await editor.Pending;
+        Require(editor.Canvas.State==accepted && !editor.HasUnsavedWork && editor.Status.Text.Contains("limit") &&
+            await editor.SaveSessionFile(file,true),"Failed limit recovery");
+        editor.Close();
+        Console.WriteLine("PASS JPEG suffix and conversion warnings, 1200 mode edits, 511/512/513 records and safe retry");
+    }
+
+    public static async Task Desktop(string directory,Photo photo)
+    {
+        await LimitsAndFormats(directory,photo);
+        string PathFor(string name)=>Path.Combine(directory,name);
+        var w=new Editor();
+        w.SetPhoto(new Session(photo),PhotoFile.Bitmap(photo,photo.Original),"photo.png");
+        Require(!w.HasUnsavedWork && w.FullExport.IsEnabled,"New photo");
+        w.AddAnchor(new(55,90));
+        Require(w.HandleShortcut(Key.Space,0) && w.PanGesture(MouseButton.Left),"Pan while drawing");
+        w.BeginPan(new(40,40),MouseButton.Left);
+        Require(w.HandleShortcut(Key.Escape,0) && w.Canvas.First!=null && !w.PanGesture(MouseButton.Left),
+            "Escape during pan discarded the trace");
+        Require(w.HandleShortcut(Key.Z,ModifierKeys.Control) && w.Canvas.First==null &&
+            w.HandleShortcut(Key.Y,ModifierKeys.Control) && w.Canvas.First!=null,"Anchor history");
+        w.MethodPicker.SelectedIndex=2;
+        Require(w.HandleShortcut(Key.Z,ModifierKeys.Control) && w.MethodPicker.SelectedIndex==0 &&
+            w.Canvas.First!=null,"Sampling undo kept first anchor");
+        Require(w.HandleShortcut(Key.Y,ModifierKeys.Control) && w.MethodPicker.SelectedIndex==2,"Draft sampling redo");
+        Require(w.HandleShortcut(Key.Escape,0) && w.Canvas.First==null && w.MethodPicker.SelectedIndex==2 &&
+            w.HandleShortcut(Key.Z,ModifierKeys.Control) && w.MethodPicker.SelectedIndex==0 &&
+            w.Canvas.First==null,"Cancel draft retains independent sampling history");
+        Click(w.Draw);
+        w.AddAnchor(new(55,90));
+        Require(w.HasUnsavedWork && w.Title.EndsWith(" *"),"First anchor");
+        async Task<bool> Decide(Button button,Func<Task<bool>>? save=null)
+        {
+            var result=w.MayLeave(save);
+            Require(w.LeavePrompt.Visibility==Visibility.Visible && !w.Workspace.IsEnabled,"Decision unavailable");
+            Click(button);
+            return await result;
+        }
+        Require(!await Decide(w.LeaveCancel) && w.Canvas.First!=null,"Cancel draft replacement");
+        Require(!await Decide(w.LeaveSave,()=>Task.FromResult(false)) && w.HasUnsavedWork,"Cancelled picker");
+        var path=PathFor("draft.curvewarp");
+        Require(await Decide(w.LeaveSave,()=>w.SaveSessionFile(path)) && !w.HasUnsavedWork,"Save before leaving");
+        var prior=File.ReadAllBytes(path);
+        w.AddAnchor(new(585,90));
+        Require(!await Decide(w.LeaveSave,()=>w.SaveSessionFile(path)) && w.HasUnsavedWork,"Failed save");
+        Require(!await Decide(w.LeaveSave,()=>{
+            var task=w.SaveSessionFile(path,true);
+            Click(w.Discard);
+            return task;
+        }) && w.HasUnsavedWork && File.ReadAllBytes(path).SequenceEqual(prior),"Cancelled save");
+        Click(w.Finish);
+        Click(w.BindButton);
+        await w.Pending;
+        Require(w.HasUnsavedWork && w.Canvas.State!.Features.Length==1,"Bound edit");
+        foreach (int y in new[]{220,370})
+        {
+            Click(w.Draw);
+            w.AddAnchor(new(55,y));
+            w.AddAnchor(new(585,y));
+            Click(w.Finish);
+            Click(y==220 ? w.Guard : w.BindButton);
+            await w.Pending;
+        }
+        Layout(w,false);
+        Require(await w.SaveSessionFile(path,true) && !w.HasUnsavedWork,"Saved correction");
+        Click(w.VisibilityButton);
+        await w.Pending;
+        Require(w.HasUnsavedWork,"Hidden curve");
+        Click(w.Undo);
+        await w.Pending;
+        Require(!w.HasUnsavedWork && await w.MayLeave(),"Undo back to save");
+        Click(w.Redo);
+        await w.Pending;
+        Require(w.HasUnsavedWork,"Redo after save");
+        w.SavePreview(PathFor("quick.png"));
+        var exporting=w.SaveFull(PathFor("full.png"));
+        Require((string)w.Discard.Content=="Cancel export","Export cancellation label");
+        await exporting;
+        Require(w.HasUnsavedWork && File.Exists(PathFor("full.png")),"Export must not mark a session saved");
+        await w.OpenSessionFile(path,_=>null);
+        Require(!w.HasUnsavedWork && w.Canvas.State!.Features[2].Visible,"Restored session");
+        Require(!w.Undo.IsEnabled && !w.Redo.IsEnabled,"Session load created history");
+        w.MethodPicker.SelectedIndex=3;
+        Require(w.HasUnsavedWork,"Interpolation change");
+        Require(w.HandleShortcut(Key.Z,ModifierKeys.Control) && !w.HasUnsavedWork &&
+            w.MethodPicker.SelectedIndex==0 && w.Redo.IsEnabled,"Undo to saved interpolation");
+        Require(w.HandleShortcut(Key.Y,ModifierKeys.Control) && w.HasUnsavedWork &&
+            w.MethodPicker.SelectedIndex==3 && w.HandleShortcut(Key.Z,ModifierKeys.Control),"Redo interpolation");
+        w.AntiAlias.IsChecked=false;
+        Require(w.HasUnsavedWork && !w.Redo.IsEnabled,"Anti-alias branches history");
+        Click(w.ClosePhoto);
+        Click(w.LeaveCancel);
+        await w.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.Background);
+        Require(w.HasUnsavedWork && w.Canvas.State!=null,"Cancel close");
+        Click(w.ClosePhoto);
+        Click(w.LeaveDiscard);
+        await w.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.Background);
+        Require(!w.HasUnsavedWork && w.Canvas.State==null,"Discard on close");
+        w.Close();
+        Console.WriteLine("PASS Desktop workspace, draft, Save/Discard/Cancel, cancelled and failed saves, history and output.");
+    }
+}

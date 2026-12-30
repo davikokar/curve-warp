@@ -72,7 +72,7 @@ public partial class Editor
             try { profile=readMonitor(); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
             {
-                warning="Using sRGB for the monitor. "+e.Message;
+                warning=Guidance.Monitor(e,true);
             }
             token.ThrowIfCancellationRequested();
             if (previous!=null && profile!=null && previousProfile!=null && profile.AsSpan().SequenceEqual(previousProfile))
@@ -91,7 +91,7 @@ public partial class Editor
         },error=>{
             ColorButton.Content="ICC !";
             ColorButton.Foreground=Brushes.Gold;
-            ColorButton.ToolTip="Unmanaged display. "+error.GetBaseException().Message;
+            ColorButton.ToolTip=Guidance.Monitor(error,false);
             SetColors(null);
         });
     }

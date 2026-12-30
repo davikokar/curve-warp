@@ -14,6 +14,7 @@ public partial class Editor
     private readonly PreviewQueue<InspectionFrame> inspection=new();
     internal Task InspectionPending => inspection.Drain;
     private InspectionSource? inspectionSource;
+    private bool inspectionFailed;
     internal Array? InspectionPixels => inspectionSource?.Decoded?.Pixels;
     private (Mapping Map,Int32Rect Bounds,Interpolation Method,bool AntiAlias)? requestedDetail;
     private Interpolation Method => (Interpolation)MethodPicker.SelectedIndex;
@@ -90,13 +91,20 @@ public partial class Editor
     private void StopInspection(bool release=true)
     {
         if (release) inspectionSource=null;
+        inspectionFailed=false;
         DetailStatus.Text="";
+        DetailStatus.ToolTip=null;
         if (requestedDetail==null) return;
         inspection.Cancel();
         requestedDetail=null;
         Canvas.Detail=null;
-        DetailStatus.ToolTip=null;
         RenderOptions.SetBitmapScalingMode(Canvas,BitmapScalingMode.HighQuality);
+    }
+
+    private void FastPreview()
+    {
+        DetailStatus.Text="Fast preview";
+        DetailStatus.ToolTip="Editing uses a fast preview. At 100% or above, inspection uses the final sampling settings.";
     }
 
     private void UpdateInspection()
@@ -107,6 +115,7 @@ public partial class Editor
             Canvas.ActualWidth<=0 || Canvas.ActualHeight<=0)
         {
             StopInspection(!retainInspection);
+            if (State!=null && !loading) FastPreview();
             return;
         }
         var photo=state.Photo;
@@ -114,7 +123,7 @@ public partial class Editor
         if (busy || drag!=null || pan!=null)
         {
             StopInspection(false);
-            DetailStatus.Text="Preview";
+            FastPreview();
             return;
         }
         // Keep pixel boundaries on physical screen pixels at actual size.
@@ -144,6 +153,7 @@ public partial class Editor
         var source=inspectionSource??=new(photo,capture?.Samples);
         requestedDetail=(map,rect,method,antiAlias);
         DetailStatus.Text="Refining…";
+        DetailStatus.ToolTip="Rendering visible pixels from the original.";
         var colors=Canvas.Colors;
         inspection.Submit(token=>source.Read(map,rect,method,antiAlias,colors,token),frame=>
         {
@@ -151,11 +161,13 @@ public partial class Editor
             UpdateBaseline();
             RenderOptions.SetBitmapScalingMode(Canvas,BitmapScalingMode.NearestNeighbor);
             DetailStatus.Text="Full resolution";
+            DetailStatus.ToolTip=$"Final sampling · {MethodPicker.SelectedItem} · Anti-aliasing {(antiAlias ? "on" : "off")}";
             Canvas.InvalidateVisual();
         },error=>
         {
+            inspectionFailed=true;
             DetailStatus.Text="Preview only";
-            DetailStatus.ToolTip=error.GetBaseException().Message;
+            DetailStatus.ToolTip=Guidance.Edit(error.GetBaseException())+" Preview retained. Click 100% to retry.";
         },delayMs:90);
     }
 }

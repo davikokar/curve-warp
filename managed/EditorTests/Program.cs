@@ -150,7 +150,15 @@ static class Program
         Check((both.Map.Forward(both.Source(1,0,.5))-target.Parts[0].At(.5)).Length<=.05,"joint target");
         Reject(()=>both.Edit(1,target.Transform(p=>p+new Point(0,400)),allowApproximation:false),"fold");
         var conflict=bound.Bind(bow);
-        Reject(()=>conflict.Edit(1,target,allowApproximation:false),"conflict");
+        try { conflict.Edit(1,target,allowApproximation:false); throw new Exception("Conflict accepted"); }
+        catch (CurveWarp.Deformation.ConstraintConflictException ex)
+        {
+            Check(Guidance.Edit(ex,true).Contains("Curves 2, 3"),"identify coincident curves");
+        }
+        Check(Guidance.Failure(Work.Apply,new IOException("pipe")).Contains("reopen") &&
+            Guidance.Failure(Work.Export,new UnauthorizedAccessException()).Contains("write") &&
+            Guidance.Monitor(new IOException("profile"),true).Contains("sRGB") &&
+            Guidance.Failure(Work.Save,new OutOfMemoryException()).Contains("Close other"),"recovery actions");
         Reject(()=>conflict.Edit(1,target),"preview conflict");
         Reject(()=>both.Edit(1,target.Transform(p=>p+new Point(0,400))),"preview fold");
         var precise=bound.Edit(1,target,allowApproximation:false);
@@ -510,6 +518,7 @@ static class Program
             throw new Exception(label);
         }
         Invalid(()=>SessionFile.Save(path,"photo.jpg",new(state,200),replace:true),"invalid selection");
+        Invalid(()=>SessionFile.Save(path,"photo.jpg",new(state,Method:(Interpolation)99),replace:true),"invalid sampling");
         Invalid(()=>SessionFile.Save(path,"photo.jpg",new(state,Draft:draft),replace:true),"incomplete draft");
         using var stop=new CancellationTokenSource();
         stop.Cancel();
@@ -530,7 +539,7 @@ static class Program
         {
             var header=Read("manifest.json");
             var curves=Read("curves.json");
-            change(header,curves);
+            change(header,curves["Editor"]!);
             var bad=Path.Combine(directory,label+".curvewarp");
             using (var output=ZipFile.Open(bad,ZipArchiveMode.Create))
             {
@@ -610,6 +619,16 @@ static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        if (args is ["--sampling-save" or "--sampling-open",var samplingFolder])
+        {
+            SamplingTrial.Run(samplingFolder,args[0]=="--sampling-save");
+            return;
+        }
+        if (args is ["--desktop-package",var outputDirectory])
+        {
+            DesktopPackageTrial.Run(outputDirectory);
+            return;
+        }
         if (args is ["--apply-reference"])
         {
             ApplyTrial.ExportReference();
@@ -1011,12 +1030,20 @@ static class Program
         Check(Math.Abs(window.Canvas.View.Scale*dpi-1)<1e-9,"actual device scale");
         void CheckScreen(byte[] expected)
         {
+            // A long saved path wraps in the status bar. Layout can request a
+            // different inspection crop even when the zoom stays at 100%.
             panel.UpdateLayout();
+            AwaitFile(window.InspectionPending);
+            // The completed crop invalidates Surface. Paint it before reading
+            // the offscreen visual, which has no presentation loop of its own.
+            panel.UpdateLayout();
+            var area=(window.Canvas.Detail ?? throw new Exception("Missing inspection after layout")).Bounds;
+            Check(area.Width==(int)Math.Round(window.Canvas.ActualWidth*dpi) &&
+                area.Height==(int)Math.Round(window.Canvas.ActualHeight*dpi),"inspection covers resized canvas");
             var screen=new RenderTargetBitmap((int)Math.Ceiling(panel.ActualWidth*dpi),
                 (int)Math.Ceiling(panel.ActualHeight*dpi),96*dpi,96*dpi,System.Windows.Media.PixelFormats.Pbgra32);
             screen.Render(panel);
             var corner=window.Canvas.TranslatePoint(default,panel);
-            var area=firstDetail.Bounds;
             var row=new byte[area.Width*4];
             for (int y=1;y<area.Height-1;y++)
             {
@@ -1026,7 +1053,7 @@ static class Program
                 {
                     int i=3*((area.Y+y)*photo.Width+area.X+x);
                     if (row[4*x]!=expected[i+2] || row[4*x+1]!=expected[i+1] || row[4*x+2]!=expected[i])
-                        throw new Exception($"Actual screen mismatch at {x},{y}, DPI scale {dpi}, origin {corner}, area {area}");
+                        throw new Exception($"Actual screen mismatch at {x},{y}, DPI scale {dpi}, origin {corner}, area {area}, view {window.Canvas.View.Origin}, status {window.Status.Text}");
                 }
             }
         }
@@ -1059,6 +1086,11 @@ static class Program
             Check(!filtered.SequenceEqual(bentPixels) && window.Canvas.State==approximate &&
                 window.Baseline.IsEnabled,"comparison preserves accepted frame");
             CheckScreen(filtered);
+            Check(window.HandleShortcut(Key.I,Mod.Control) && window.Canvas.ShowBaseline,"Hold Ctrl+I");
+            CheckScreen(bentPixels);
+            window.DeactivateEditor(window,EventArgs.Empty);
+            Check(!window.Canvas.ShowBaseline && window.DetailStatus.ToolTip.ToString()!.Contains("Final sampling"),
+                "Bicubic release and inspection sampling");
             HoldBaseline(Button.PreviewMouseLeftButtonDownEvent);
             CheckScreen(bentPixels);
             HoldBaseline(Button.PreviewMouseLeftButtonUpEvent);
@@ -1070,9 +1102,13 @@ static class Program
         window.MethodPicker.SelectedIndex=(int)Interpolation.Lanczos3;
         window.MethodPicker.SelectedIndex=(int)Interpolation.CatmullRom;
         Inspect(false);
-        firstDetail=window.Canvas.Detail!;
         Check(!window.Baseline.IsEnabled,"default restored");
         Press(window.Overlays);
+        // Measure frame reuse across Compare only, after the overlays status
+        // message has replaced any wrapped export path.
+        panel.UpdateLayout();
+        Inspect(false);
+        firstDetail=window.Canvas.Detail!;
         Compare(Button.PreviewMouseLeftButtonDownEvent);
         Inspect(true);
         CheckScreen(originalPixels);
@@ -1174,6 +1210,12 @@ static class Program
             "bind preserves approximate frame");
         Reject(()=>extra.Edit(0,bend,allowApproximation:false),"strict bind restoration");
         Check(extra.Edit(0,bend).Approximate,"automatic preview after binding");
+        foreach (var (index,aa) in new[]{(3,true),(1,true),(3,true),(2,true),(0,true),(0,false),(0,true)})
+        {
+            Press(window.Undo);
+            Check(window.Canvas.State==approximate && window.MethodPicker.SelectedIndex==index &&
+                window.AntiAlias.IsChecked==aa,"ordered sampling history across inspection and exports");
+        }
         Press(window.Undo);
         Check(window.Canvas.State==joined && window.Accuracy.Text=="","undo approximate preview");
         Press(window.Redo);
@@ -1365,9 +1407,32 @@ static class Program
         Press(window.Undo);
         Check(window.Canvas.State==start,"undo reference fit");
         Press(window.Redo);
+        foreach (string text in new[]{"99","invalid"})
+        {
+            window.Radius.Text=text;
+            Check(!window.SaveSession.IsEnabled && !window.FullExport.IsEnabled && !window.ApplyPreview.IsEnabled &&
+                window.Status.Text.Contains("Esc"),"pending radius blocks all Desktop outputs");
+            var blocked=Path.ChangeExtension(output,"pending.png");
+            var project=Path.ChangeExtension(output,"pending.curvewarp");
+            void Blocked(Action command)
+            {
+                try { command(); }
+                catch (InvalidOperationException) { return; }
+                throw new Exception("Pending radius accepted.");
+            }
+            Blocked(()=>window.SavePreview(blocked));
+            Blocked(()=>AwaitFile(window.SaveFull(blocked)));
+            Blocked(()=>AwaitFile(window.SaveSessionFile(project)));
+            Check(!File.Exists(blocked) && !File.Exists(project),"no pending output");
+            window.Radius.Text="Full";
+            Check(window.SaveSession.IsEnabled && window.FullExport.IsEnabled && window.ApplyPreview.IsEnabled,
+                "restoring radius re-enables outputs");
+        }
         window.Radius.Text="invalid";
         Press(window.SetRadius);
         Check(window.Canvas.State==aligned,"invalid radius preserved");
+        window.Radius.Text="Full";
+        Check(window.Status.Text=="" && window.FullExport.IsEnabled,"revert clears radius error");
         window.Radius.Text="1";
         Press(window.SetRadius);
         Check(window.Canvas.State==aligned && window.Radius.Text=="Full","infeasible radius preserved");

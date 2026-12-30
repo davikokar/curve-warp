@@ -1,10 +1,11 @@
 using CurveWarp.Geometry;
+using CurveWarp.Imaging;
 
 namespace CurveWarp.Editing;
 
 // Selection travels with a command. Viewport and comparison are independent.
 public sealed record EditState(Session.Checkpoint Session,int Selected,Trace? Draft=null,
-    Point? First=null,bool Drawing=false);
+    Point? First=null,bool Drawing=false,Interpolation Method=Interpolation.CatmullRom,bool AntiAlias=true);
 
 // Single UI writer. Rapid navigation moves the requested cursor ahead of the
 // published one. Only the winning preview revision may confirm that move.
@@ -26,7 +27,7 @@ public sealed class EditHistory
     public void Record(EditState before,EditState after)
     {
         if (Pending) throw new InvalidOperationException("History restore in progress.");
-        if (before.Session==after.Session && before.First==after.First &&
+        if (before.Session==after.Session && before.First==after.First && !SamplingChanged(before,after) &&
             before.Drawing==after.Drawing && Same(before.Draft,after.Draft)) return;
         entries.RemoveRange(published,entries.Count-published);
         entries.Add((before,after));
@@ -47,6 +48,20 @@ public sealed class EditHistory
     public void Confirm() => published=requested;
     public void Cancel() => requested=published;
 
+    private static bool SamplingChanged(EditState before,EditState after) =>
+        before.Method!=after.Method || before.AntiAlias!=after.AntiAlias;
+
+    // Finishing or cancelling a drawing removes its local anchor steps. Keep
+    // applied sampling commands without bringing the unfinished trace back.
+    public void KeepSampling(EditHistory destination,int selected)
+    {
+        EditState WithoutTrace(EditState state) =>
+            state with { Selected=selected,Draft=null,First=null,Drawing=false };
+        foreach (var (before,after) in entries.Take(published))
+            if (SamplingChanged(before,after))
+                destination.Record(WithoutTrace(before),WithoutTrace(after));
+    }
+
     // Discard a finished but unbound trace and its refinements together.
     public void DiscardTrace()
     {
@@ -56,6 +71,10 @@ public sealed class EditHistory
             if (entry.After.Draft==null || entry.Before.Session!=entry.After.Session) break;
             requested--;
         }
+        var changes=entries.GetRange(requested,published-requested);
         Confirm();
+        foreach (var (before,after) in changes)
+            if (SamplingChanged(before,after))
+                Record(before with { Draft=null,First=null },after with { Draft=null,First=null });
     }
 }

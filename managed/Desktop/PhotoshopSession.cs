@@ -86,7 +86,7 @@ internal static class PhotoshopSession
             if (await Task.WhenAny(closed.Task,incoming)==incoming)
             {
                 if (await incoming!=1 || command[0]!='X') throw new InvalidDataException();
-                if (editor.IsVisible) editor.Close();
+                if (editor.IsVisible) editor.CloseWithoutSaving();
             }
             else if (apply && editor.CompletedOutput is { } packet && !incoming.IsCompleted)
             {

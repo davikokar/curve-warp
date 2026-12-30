@@ -17,6 +17,7 @@ if /i "%~1"=="M6d2" goto bridge
 if /i "%~1"=="M6d3" goto bridge
 if /i "%~1"=="M6d4" goto bridge
 if /i "%~1"=="M6e" goto bridge
+if /i "%~1"=="M6eRollback" goto layerrollback
 if not exist build\x64 mkdir build\x64
 cd build\x64 || goto fail
 "%SDK%\samplecode\resources\Cnvtpipl.exe" ..\..\native\CurveWarp.r CurveWarp.rc || goto fail
@@ -41,6 +42,19 @@ cl /nologo /W4 /MT /O2 /DWIN32 /LD %SRC%\Rollback.cpp %SRC%\Transfer.cpp CurveWa
 if /i "%~2"=="test" (
     cl /nologo /W4 /MT /O2 /DWIN32 %SRC%\RollbackTest.cpp user32.lib || goto fail
     RollbackTest.exe || goto fail
+)
+goto done
+:layerrollback
+if not exist build\M6eRollback\x64 mkdir build\M6eRollback\x64
+cd build\M6eRollback\x64 || goto fail
+set "SRC=..\..\..\native"
+set "LAYER=/DWIN32 /DACTIVE_LAYER /DRGB16_APPLY /DRGB_APPLY /DRGB_OUTPUT /DLAYER_ROLLBACK %SRC%\Capture.cpp %SRC%\Transfer.cpp %SRC%\Output.cpp bcrypt.lib user32.lib"
+"%SDK%\samplecode\resources\Cnvtpipl.exe" %SRC%\M6e.r CurveWarp.rc || goto fail
+rc /nologo CurveWarp.rc || goto fail
+cl /nologo /W4 /MT /O2 /LD %LAYER% %SRC%\LayerRollback.cpp CurveWarp.res /link /MACHINE:X64 /OUT:CurveWarp.8bf || goto fail
+if /i "%~2"=="test" (
+    cl /nologo /W4 /MT /O2 %LAYER% %SRC%\LayerRollbackTest.cpp /FeLayerRollbackTest.exe || goto fail
+    LayerRollbackTest.exe || goto fail
 )
 goto done
 :bridge

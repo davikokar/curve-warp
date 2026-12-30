@@ -325,7 +325,9 @@ Use solid unbound lines, green protection indicators, highlighted selection, squ
 
 Hidden curves remain active and cannot be edited until shown. Disabled curves can be edited. Locks prevent edits while maintaining deformation.
 
-Proposed keys pending host validation: V selection, A direct selection, P Bézier, L Polyline, F Freehand, M Magnetic, B protection brush, H hand, Z zoom, Space-drag pan, Ctrl-wheel zoom, Enter complete, Esc cancel, Delete remove, Ctrl+Z/Y undo/redo, Ctrl+D deselect, Ctrl+A select all, Ctrl+G group, Ctrl+H overlays and Tab panels.
+M8.3 keeps F for Fit in the shared editor. Reserve a different shortcut for future Freehand work. The [editor shortcut reference](editor.md) describes the current bindings and text-entry exceptions. F1 shows commands for the current product.
+
+Proposed keys pending host validation include V selection, A direct selection, P Bézier, L Polyline, M Magnetic, B protection brush, H hand, Z zoom, Space-drag pan, Ctrl-wheel zoom, Enter complete, Esc cancel, Delete remove, Ctrl+Z/Y undo/redo, Ctrl+D deselect, Ctrl+A select all, Ctrl+G group, Ctrl+H overlays and Tab panels.
 
 ### 9.14 Navigation and comparison
 

@@ -15,20 +15,30 @@ public partial class Editor
     private uint attempt;
     internal byte[]? CompletedOutput { get; private set; }
 
-    private bool CanApply => applyPipe!=null && capture!=null && CompletedOutput==null &&
-        !loading && !busy && !drawing && drag==null && pan==null && referenceDrag<0 &&
-        !Canvas.Invalid && !Canvas.Compare && Canvas.Draft==null && Canvas.First==null &&
-        Canvas.References==null && State is { Map.Identity:false } && Radius.Text==CurrentRadius;
+    private string? ApplyBlockedReason =>
+        applyPipe==null || capture==null || CompletedOutput!=null ? "No Photoshop output is available." :
+        RadiusPending ? RadiusHint :
+        Canvas.Invalid ? "Correct the rejected geometry or press Esc to return to a valid edit." :
+        Canvas.Compare ? "Release the original comparison to apply the correction." :
+        !Idle ? "Finish the current operation before applying." :
+        Canvas.References!=null ? "Confirm the reference line with Enter or cancel with Esc." :
+        drawing && Canvas.First!=null ? "Finish the trace with Enter, then bind it or protect it." :
+        Canvas.Draft!=null || Canvas.First!=null ? "Bind or protect the trace, or discard it with Esc." :
+        State is not { Map.Identity:false } ? "Bind a curve and move or straighten its target to change the photo." :
+        drawing ? "Finish drawing or press Esc before applying." : null;
+
+    private bool CanApply => ApplyBlockedReason==null;
 
     internal void EnableApply(Stream pipe,byte[] target,bool extended=false,bool layers=false)
     {
         if (capture==null || inspectionOnly) throw new InvalidOperationException();
         applyPipe=pipe;
         applyTarget=target;
-        Title=$"Curve Warp — Photoshop · {capture.Photo.Width} × {capture.Photo.Height} px · {capture.Photo.Format} · "+(layers ? "M6e" : extended ? "M6d.4" : "M6d.3");
-        HostApply.ToolTip=capture.Photo.HasAlpha
-            ? "Replace the active layer’s pixels and transparency in Photoshop."
-            : "Apply the full-resolution correction to the background in Photoshop.";
+        string destination=capture.Photo.HasAlpha ? "Active layer with transparency" : "Background";
+        string protocol=layers ? "M6e" : extended ? "M6d.4" : "M6d.3";
+        Title=$"Curve Warp M9.2 — Photoshop · {destination} · {capture.Photo.Width} × {capture.Photo.Height} px · {capture.Photo.Format} · {protocol} host";
+        MethodPicker.ToolTip="Used at 100% and above and when applying to Photoshop. The fast preview stays bilinear.";
+        AntiAlias.ToolTip="Reduce moiré at 100% and above and when applying to Photoshop.";
         HostApply.Click+=async (_,_)=>await ApplyToHost();
         Refresh("Bind a curve and move its target to enable Apply. Discard returns without changes.");
     }
@@ -40,8 +50,7 @@ public partial class Editor
         bool aa=AntiAlias.IsChecked==true;
         var prep=PendingPreparation;
         StopPreparation();
-        Discard.Content="Cancel render";
-        await RunSessionWork("Checking full-resolution correction…",async token=>
+        await RunSessionWork(Work.Apply,"Checking full-resolution correction…",async token=>
         {
             await Task.WhenAll(Pending,InspectionPending,prep ?? Task.CompletedTask).WaitAsync(token);
             token.ThrowIfCancellationRequested();
@@ -61,8 +70,7 @@ public partial class Editor
                 throw new InvalidOperationException("The edit changed. Review it and apply again.");
             CompletedOutput=packet;
             return "Returning the correction to Photoshop…";
-        });
-        Discard.Content="Cancel edit";
+        },cancelLabel:"Cancel render");
         if (CompletedOutput!=null) Close();
     }
 }

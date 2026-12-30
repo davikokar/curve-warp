@@ -4,6 +4,14 @@
  Background="#25272A" Foreground="#ECEEF1" FontFamily="Segoe UI" FontSize="13"
  Deactivated="DeactivateEditor">
  <Window.Resources>
+  <Style TargetType="ToolTip">
+   <Setter Property="MaxWidth" Value="510"/>
+   <Setter Property="ContentTemplate">
+    <Setter.Value>
+     <DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap"/></DataTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
   <Style TargetType="Button">
    <Setter Property="Foreground" Value="#F2F3F5"/>
    <Setter Property="Background" Value="#393C40"/>
@@ -27,20 +35,21 @@
    </Setter>
   </Style>
  </Window.Resources>
- <DockPanel Background="#25272A">
+ <Grid>
+ <DockPanel x:Name="Workspace" Background="#25272A">
   <DockPanel DockPanel.Dock="Top" Margin="9,7">
-   <Button x:Name="OpenPhoto" Content="Open photo…" Click="Open" ToolTip="Ctrl+O"/>
-   <Button x:Name="OpenSession" Content="Open session…" Click="LoadSession" ToolTip="Open a .curvewarp session (Ctrl+Shift+O)"/>
+   <Button x:Name="OpenPhoto" Content="Open photo…" Click="Open"/>
+   <Button x:Name="OpenSession" Content="Open session…" Click="LoadSession"/>
    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-    <Button x:Name="ReturnToHost" Visibility="Collapsed" Content="Cancel" Click="CloseInspection" Background="#196A92" ToolTip="Return to Photoshop without changes (Esc)"/>
-    <Button x:Name="FitButton" Content="Fit" Click="Fit" ToolTip="Fit to window (Ctrl+F)"/>
-    <Button x:Name="ActualButton" Content="100%" Click="Actual" ToolTip="Inspect original pixels at full resolution (Ctrl+1)"/>
-    <Button x:Name="Overlays" Content="Overlays on" Width="110" Click="Toggle" ToolTip="Show or hide curves and controls without changing the correction (Ctrl+H)"/>
-    <Button x:Name="OriginalButton" Content="Hold to see original" Width="155" ToolTip="Hold here or hold Ctrl+B to see the uncorrected photo without curves. Release to return to the preview." PreviewMouseLeftButtonDown="Compare" PreviewMouseLeftButtonUp="Compare" LostMouseCapture="EndCompare"/>
+    <Button x:Name="ReturnToHost" Visibility="Collapsed" Content="Cancel" Click="CloseInspection" ToolTip="Return to Photoshop without changes (Esc)"/>
+    <Button x:Name="FitButton" Content="Fit" Click="Fit"/>
+    <Button x:Name="ActualButton" Content="100%" Click="Actual"/>
+    <Button x:Name="Overlays" Content="Overlays on" Width="110" Click="Toggle"/>
+    <Button x:Name="OriginalButton" Content="Hold to see original" Width="155" PreviewMouseLeftButtonDown="Compare" PreviewMouseLeftButtonUp="Compare" LostMouseCapture="EndCompare"/>
    </StackPanel>
    <Button x:Name="ColorButton" DockPanel.Dock="Right" Content="ICC on" Width="70" Padding="4,5" IsEnabled="False" ToolTipService.ShowOnDisabled="True" ToolTip="Apply ICC profiles to the display only."/>
    <TextBlock x:Name="ComparisonHint" Visibility="Collapsed" Margin="14,0" VerticalAlignment="Center" Foreground="Gold" TextTrimming="CharacterEllipsis"/>
-   <TextBlock x:Name="Metadata" Margin="14,0" VerticalAlignment="Center" Foreground="#B8BEC6" TextTrimming="CharacterEllipsis"/>
+   <TextBlock x:Name="Metadata" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Margin="14,0" VerticalAlignment="Center" Foreground="#B8BEC6" TextTrimming="CharacterEllipsis"/>
   </DockPanel>
   <WrapPanel x:Name="DiagnosticTools" DockPanel.Dock="Top" Visibility="Collapsed" Background="#36312B" Margin="10,0,10,5">
    <CheckBox x:Name="Disposable" Foreground="White" VerticalAlignment="Center" Margin="10,4"
@@ -54,33 +63,41 @@
    <TextBlock Margin="8,4" VerticalAlignment="Center" Foreground="Gold" Text="Writes to Photoshop. Discards preview edits."/>
   </WrapPanel>
   <DockPanel DockPanel.Dock="Bottom" Margin="13,8">
+   <Button x:Name="HelpButton" DockPanel.Dock="Right" Content="Shortcuts · F1" Padding="7,0" Margin="4,0,0,0" Click="ToggleShortcuts"/>
    <TextBlock x:Name="Zoom" DockPanel.Dock="Right" Margin="12,0"/>
    <TextBlock x:Name="DetailStatus" DockPanel.Dock="Right" Width="102" TextAlignment="Right" Foreground="#92D9C2" Margin="4,0"/>
    <TextBlock x:Name="Accuracy" DockPanel.Dock="Right" Foreground="Gold" Margin="8,0"/>
-   <TextBlock x:Name="Status" TextWrapping="Wrap" Text="Open a photo or a transparent PNG or TIFF to start. This preview editor never writes to the file."/>
+   <TextBlock x:Name="Status" TextTrimming="CharacterEllipsis" ToolTipService.ShowDuration="60000" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Text="Open a photo or a transparent PNG or TIFF to start. This preview editor never writes to the file."/>
   </DockPanel>
   <DockPanel x:Name="EditingTools" DockPanel.Dock="Left" Margin="6" LastChildFill="False">
    <StackPanel DockPanel.Dock="Bottom">
-    <Button x:Name="HostApply" Visibility="Collapsed" Content="Apply" IsEnabled="False"
+    <Button x:Name="HostApply" MinWidth="122" Background="#196A92" Visibility="Collapsed" Content="Apply" IsEnabled="False"
       ToolTipService.ShowOnDisabled="True" ToolTip="Preview only. This build cannot send edits to Photoshop."/>
     <Button x:Name="ResetAll" Content="Reset all" Click="ResetSession" ToolTip="Clear all curves and corrections (undoable)"/>
-    <Button x:Name="SaveSession" Content="Save session…" Click="StoreSession" ToolTip="Save an editable .curvewarp file (Ctrl+S)"/>
-    <Button x:Name="ClosePhoto" Content="Cancel session" Click="CancelSession" ToolTip="Close the photo and discard the session"/>
-    <Button x:Name="ApplyPreview" Content="Apply preview…" Click="ExportPreview" ToolTipService.ShowOnDisabled="True"/>
+    <Button x:Name="SaveSession" Content="Save session…" Click="StoreSession" ToolTipService.ShowOnDisabled="True"/>
+    <Button x:Name="ClosePhoto" Content="Close photo…" Click="CancelSession" ToolTip="Close this photo and its editing session"/>
+    <Button x:Name="ApplyPreview" Content="Export preview PNG…" Click="ExportPreview" ToolTipService.ShowOnDisabled="True"/>
     <Button x:Name="FullExport" Content="Export full resolution…" Click="ExportFull" ToolTipService.ShowOnDisabled="True" Background="#196A92"/>
    </StackPanel>
    <StackPanel DockPanel.Dock="Top">
-   <Button x:Name="Draw" Content="Draw" ToolTip="Start a Bézier trace (Ctrl+P)" Click="Start"/>
-   <Button x:Name="Finish" Content="Finish" ToolTip="Finish tracing (Enter)" Click="Complete"/>
-   <Button x:Name="Discard" Content="Cancel" ToolTip="Discard trace or cancel current edit (Esc)" Click="Cancel"/>
-   <Button x:Name="Undo" Content="Undo" ToolTip="Undo (Ctrl+Z)" Click="Revert"/>
-   <Button x:Name="Redo" Content="Redo" ToolTip="Redo (Ctrl+Y)" Click="Repeat"/>
+   <Button x:Name="Draw" Content="Draw" Click="Start"/>
+   <Button x:Name="Finish" Content="Finish" Click="Complete"/>
+   <Button x:Name="Discard" Content="Cancel edit" Click="Cancel"/>
+   <Button x:Name="Undo" ToolTipService.ShowOnDisabled="True" Content="Undo" Click="Revert"/>
+   <Button x:Name="Redo" ToolTipService.ShowOnDisabled="True" Content="Redo" Click="Repeat"/>
    <Button x:Name="Sources" Content="Sources" Click="ToggleSources" ToolTip="Show or hide dashed source curves"/>
     <Button x:Name="GridButton" Content="Grid" Click="ToggleGrid" ToolTip="Show or hide the deformation grid"/>
    </StackPanel>
   </DockPanel>
-  <DockPanel x:Name="CurveTools" DockPanel.Dock="Right" Width="212" Margin="10,4">
-   <StackPanel DockPanel.Dock="Bottom">
+  <Grid x:Name="CurveTools" DockPanel.Dock="Right" Width="212" Margin="10,4">
+   <Grid.RowDefinitions>
+    <RowDefinition Height="Auto"/>
+    <RowDefinition Height="*" MinHeight="108"/>
+    <RowDefinition Height="1.65*" MaxHeight="285"/>
+   </Grid.RowDefinitions>
+   <ScrollViewer x:Name="PropertiesScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto"
+                 HorizontalScrollBarVisibility="Disabled" Focusable="False">
+   <StackPanel>
     <TextBlock Text="Properties" Margin="4,10,4,4" FontWeight="SemiBold"/>
     <TextBlock Text="Influence radius · original px" Margin="4,0,4,4" Foreground="#B8BEC6"/>
     <DockPanel x:Name="InfluenceControls">
@@ -99,10 +116,12 @@
      </UniformGrid>
     </StackPanel>
     <Button x:Name="TwoPoints" Content="Two references…" Click="ReferenceCommand"/>
+    <Button x:Name="ZoomSelection" Content="Zoom to curve" Click="ZoomCurve"/>
     <TextBlock Margin="4,10" Foreground="#B8BEC6" TextWrapping="Wrap"
       Text="Right-click a line or anchor to edit.&#10;Wheel to zoom · Space-drag to pan"/>
    </StackPanel>
-   <StackPanel DockPanel.Dock="Top">
+   </ScrollViewer>
+   <StackPanel>
     <Button x:Name="BindButton" Content="Bind curve" Background="#196A92" Click="Bind"/>
     <Button x:Name="Guard" Content="Protect feature" Click="Protect" ToolTip="Keep the traced feature at its current position during later corrections."/>
     <TextBlock Text="Curves" Margin="4,16,0,7" FontWeight="SemiBold"/>
@@ -110,11 +129,11 @@
      <Button x:Name="VisibilityButton" Content="Hide" Click="ShowOrHide" ToolTip="Hidden curves still affect the photo"/>
      <Button x:Name="ResetButton" Content="Reset" Click="ResetCurve" ToolTip="Keep this curve bound at its source"/>
      <Button x:Name="UnbindButton" Content="Unbind" Click="UnbindCurve" ToolTip="Remove the constraint and edit its trace"/>
-     <Button x:Name="DeleteButton" Content="Delete" Click="DeleteCurve" ToolTip="Remove the selected curve and its contribution (Delete)"/>
+     <Button x:Name="DeleteButton" Content="Delete" Click="DeleteCurve"/>
     </UniformGrid>
    </StackPanel>
-   <ListBox x:Name="List" Background="#1E2022" Foreground="White" BorderThickness="0" SelectionChanged="SelectFeature" Margin="3"/>
-  </DockPanel>
+   <ListBox Grid.Row="1" x:Name="List" ScrollViewer.HorizontalScrollBarVisibility="Disabled" Background="#1E2022" Foreground="White" BorderThickness="0" SelectionChanged="SelectFeature" Margin="3"/>
+  </Grid>
   <StackPanel x:Name="SamplingTools" DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,3">
    <CheckBox x:Name="AntiAlias" Content="Anti-alias" Foreground="White" IsChecked="True"
      Margin="0,0,10,0" VerticalAlignment="Center" VerticalContentAlignment="Center"
@@ -122,10 +141,51 @@
    <ComboBox x:Name="MethodPicker" Width="163" VerticalContentAlignment="Center" Margin="0,4,5,4"
      ToolTip="Used at 100% and above and for full-resolution export. The fast preview stays bilinear."/>
    <Button x:Name="Baseline" Content="Hold for bicubic" Width="128" Padding="3,5"
-     ToolTipService.ShowOnDisabled="True" ToolTip="Select another method at 100% or above. Hold here or press Ctrl+I for Catmull–Rom."
+     ToolTipService.ShowOnDisabled="True"
      PreviewMouseLeftButtonDown="ShowBaseline" PreviewMouseLeftButtonUp="HideBaseline" LostMouseCapture="HideBaseline"/>
   </StackPanel>
   <local:Surface x:Name="Canvas" Focusable="True" ClipToBounds="True" UseLayoutRounding="True" MouseDown="Down"
     MouseMove="Move" MouseUp="Up" MouseWheel="Wheel" LostMouseCapture="LostPointer" SizeChanged="Resize"/>
  </DockPanel>
+ <Grid x:Name="HelpPanel" Visibility="Collapsed" Background="#99000000" KeyboardNavigation.TabNavigation="Cycle">
+  <Border Width="624" VerticalAlignment="Center" Margin="16" Background="#303338" CornerRadius="8"
+          BorderThickness="1" BorderBrush="#595E66" Padding="20,14">
+   <DockPanel>
+    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+     <Button x:Name="CloseHelp" DockPanel.Dock="Right" Content="Close · Esc" Click="ToggleShortcuts"/>
+     <TextBlock FontSize="18" VerticalAlignment="Center" FontWeight="SemiBold" Text="Keyboard shortcuts"/>
+    </DockPanel>
+    <TextBlock DockPanel.Dock="Bottom" Margin="0,10,0,0" Foreground="#CED6DE" TextWrapping="Wrap"
+      Text="Use the wheel to zoom around the pointer. In the radius box, Enter accepts and Esc reverts. Ctrl+Z and Ctrl+Y edit the text while the box has focus."/>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+     <ItemsControl x:Name="HelpRows">
+      <ItemsControl.ItemTemplate>
+       <DataTemplate>
+        <DockPanel Margin="0,3">
+         <TextBlock Width="130" FontWeight="SemiBold" Foreground="#99D9FF" Text="{Binding Label}"/>
+         <TextBlock TextWrapping="Wrap" Text="{Binding Description}"/>
+        </DockPanel>
+       </DataTemplate>
+      </ItemsControl.ItemTemplate>
+     </ItemsControl>
+    </ScrollViewer>
+   </DockPanel>
+  </Border>
+ </Grid>
+ <Grid x:Name="LeavePrompt" Visibility="Collapsed" Background="#99000000"
+       KeyboardNavigation.TabNavigation="Cycle">
+  <Border Background="#303338" BorderBrush="#595E66" BorderThickness="1" CornerRadius="7"
+          Width="440" Padding="22" VerticalAlignment="Center" HorizontalAlignment="Center">
+   <StackPanel>
+    <TextBlock x:Name="LeaveHeading" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"/>
+    <TextBlock x:Name="LeaveDetail" Foreground="#D3D8DF" TextWrapping="Wrap" Margin="0,9,0,18"/>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+     <Button x:Name="LeaveSave" Content="Save…" Background="#196A92" Click="ResolveLeave"/>
+     <Button x:Name="LeaveDiscard" Content="Discard" Click="ResolveLeave"/>
+     <Button x:Name="LeaveCancel" Content="Cancel" Click="ResolveLeave"/>
+    </StackPanel>
+   </StackPanel>
+  </Border>
+ </Grid>
+ </Grid>
 </Window>

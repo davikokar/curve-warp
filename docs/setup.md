@@ -4,6 +4,8 @@ Run from the checkout root in PowerShell on an interactive x64 desktop. All gene
 
 ## Prerequisites
 
+For the independent [M7 Desktop package](m7.md), follow its managed-only build and acceptance steps. For versioned archives, license inventory and isolated lifecycle tests see [M9.3](m93.md). The Adobe SDK and native toolchain below apply to Photoshop development.
+
 Use Python 3.11 x64, .NET SDK 9 with the Windows Desktop runtime, Visual C++ 2012 x64 and Windows Kits 8.0. See [PoC A](poc-a.md) for native paths and the pinned Adobe SDK sparse checkout under `build/adobe`. Follow the [PoC B package instructions](poc-b.md) for the local CSparse archive. Keep the SDK and packages out of Git.
 
 On a fresh checkout, create the Python environment once.

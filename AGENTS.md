@@ -38,6 +38,8 @@ See [Windows setup](docs/setup.md) for a fresh checkout, isolated Python depende
 
 Run `python benchmarks/editor_trial.py` after the Release build for the [standalone editor](docs/editor.md), including WPF command, preview revision, geometry and photographic checks.
 
+Run `python benchmarks/sampling.py` with the same `CURVE_WARP_OUTPUT` for [M8](docs/m8.md) workspace layout, unsaved work, cross-process session and export comparisons, malformed settings and version 1 migration. Run capture.py and apply.py with the staged M6e bridge and matching editor tests for Photoshop layout, cancellation and close checks.
+
 Run `python benchmarks/rgb16.py` after the Release build for [RGB16 PNG](docs/editor.md) readback, numerical probes, inspection, session and large-image checks. OpenCV is a local test dependency only.
 
 Run `python benchmarks/tiff16.py` for flattened TIFF input, native-depth cross-format output, invalid layouts and optional replay of the prior CS6 fixture. Requires the same local test environment plus tifffile.

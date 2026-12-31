@@ -52,6 +52,11 @@ static class WorkspaceTrial
         foreach (var button in new[]{editor.Draw,editor.DrawProtection,editor.SelectTool})
             Require(button.Content is Canvas && button.ToolTip is string { Length:>0 } &&
                 System.Windows.Automation.AutomationProperties.GetName(button).Length>0,"Drawing icon "+button.Name);
+        var files=new[]{editor.OpenPhoto,editor.OpenSession,editor.SaveSession,editor.ClosePhoto,
+            editor.ApplyPreview,editor.FullExport};
+        Require(editor.FilePanel.Visibility==(host ? Visibility.Collapsed : Visibility.Visible) &&
+            editor.FileCommands.Children.Cast<Button>().SequenceEqual(files) &&
+            files.All(b=>b.Content is string { Length:>0 }),"Desktop File panel text commands");
         var views=new[]{editor.Sources,editor.GridButton,editor.Overlays,editor.OriginalButton};
         Require(editor.ViewTools.Children.Count==4 && views.All(b=>b.Parent==editor.ViewTools &&
             b.Content is Canvas && b.ToolTip is string { Length:>0 } &&
@@ -75,7 +80,7 @@ static class WorkspaceTrial
             editor.List.SelectedIndex=(selected+1)%3;
             Require(editor.List.SelectedIndex==selected && editor.Canvas.Selected==selected &&
                 editor.Radius.Text==text && !editor.Draw.IsEnabled && !editor.ResetAll.IsEnabled &&
-                !editor.UnbindButton.IsEnabled && !editor.Guard.IsEnabled &&
+                !editor.BindDraft.IsEnabled &&
                 !editor.List.IsEnabled && !editor.Directions.IsEnabled && editor.InfluenceControls.IsEnabled &&
                 !editor.HostApply.IsEnabled && !editor.FullExport.IsEnabled && !editor.SaveSession.IsEnabled &&
                 !editor.HandleShortcut(Key.P,0) && !editor.BeginDrag(editor.Canvas.View.Screen(original.Features[selected].Path.Parts[0].A)),
@@ -123,13 +128,21 @@ static class WorkspaceTrial
                 editor.UpdatePointer(null);
                 Require(editor.Canvas.Cursor==Cursors.Arrow && editor.Canvas.Hovered==-1,"Leave clears hover");
                 double before=editor.Canvas.ActualHeight;
+                var metadata=editor.Metadata.Text;
+                editor.Metadata.Text="RGB8 "+new string('x',500)+".png";
                 editor.Status.Text="Write failed · "+new string('x',500)+".png";
                 Arrange();
                 Require(editor.Status.ToolTip as string==editor.Status.Text &&
                     editor.Canvas.ActualHeight==before,"Long status resized workspace or lost text");
-                Require(editor.List.ActualHeight>=96 && editor.Canvas.ActualWidth>200,"Lost list or canvas");
+                var info=editor.Metadata.TranslatePoint(new(),root);
+                Require(editor.Footer.IsAncestorOf(editor.Metadata) && editor.Metadata.TextAlignment==TextAlignment.Right &&
+                    info.Y>=editor.Canvas.TranslatePoint(new(),root).Y+editor.Canvas.ActualHeight &&
+                    info.X+editor.Metadata.ActualWidth<=width && info.Y+editor.Metadata.ActualHeight<=height &&
+                    editor.Metadata.ToolTip as string==editor.Metadata.Text,"Photo details at bottom right");
+                editor.Metadata.Text=metadata;
+                Require(editor.CurveScroll.ActualHeight>=96 && editor.Canvas.ActualWidth>200,"Lost list or canvas");
                 var curves=editor.CurvesPanel;
-                double bottom=editor.List.TranslatePoint(new(),curves).Y+editor.List.ActualHeight;
+                double bottom=editor.CurveScroll.TranslatePoint(new(),curves).Y+editor.CurveScroll.ActualHeight;
                 double radiusTop=editor.InfluenceControls.TranslatePoint(new(),curves).Y;
                 Require(curves.IsAncestorOf(editor.List) && curves.IsAncestorOf(editor.Radius) &&
                     radiusTop>=bottom && radiusTop+editor.InfluenceControls.ActualHeight<=curves.ActualHeight &&
@@ -137,12 +150,12 @@ static class WorkspaceTrial
                 for (int i=0;i<3;i++)
                 {
                     var item=(ListBoxItem)editor.List.ItemContainerGenerator.ContainerFromIndex(i);
-                    Require(item!=null && item.TranslatePoint(new(),editor.List).Y+item.ActualHeight<=editor.List.ActualHeight,
+                    Require(item!=null && item.TranslatePoint(new(),editor.CurveScroll).Y+item.ActualHeight<=editor.CurveScroll.ActualHeight,
                         "Clipped curve row "+i);
                     var bin=Bin(editor,i);
                     double right=bin.TranslatePoint(new(),item!).X+bin.ActualWidth;
                     Require(bin.Content is Canvas && bin.ToolTip!=null && right<=item!.ActualWidth &&
-                        right>=item.ActualWidth-12 && editor.Guard.Visibility==Visibility.Collapsed,
+                        right>=item.ActualWidth-12 && editor.DraftRow.Visibility==Visibility.Collapsed,
                         "Bin at right edge of curve row "+i);
                     HoverRow(item!,true);
                     Require(editor.Canvas.Hovered==i && Equals(item!.Tag,"Hover") &&
@@ -155,14 +168,32 @@ static class WorkspaceTrial
                     b.TranslatePoint(new(),root).Y>=editor.Draw.TranslatePoint(new(),root).Y+editor.Draw.ActualHeight &&
                     b.TranslatePoint(new(),root).Y+b.ActualHeight<=editor.FitButton.TranslatePoint(new(),root).Y),
                     "View panel between Drawing and Zoom");
+                Require(editor.ZoomHeader.Parent==editor.ZoomPanel && editor.Zoom.Parent==editor.ZoomHeader &&
+                    editor.ZoomHeader.ActualWidth>=editor.ZoomHeader.DesiredSize.Width &&
+                    editor.ZoomHeader.ActualHeight>0 && editor.Zoom.Text.Length>0,
+                    "Visible zoom percentage in panel header");
                 Require(zooms.All(b=>b.ActualWidth>=28 && b.ActualHeight>=28 &&
                     b.TranslatePoint(new(),root).Y>=editor.Sources.TranslatePoint(new(),root).Y+editor.Sources.ActualHeight &&
                     b.TranslatePoint(new(),root).Y+b.ActualHeight<=editor.Undo.TranslatePoint(new(),root).Y),
                     "Zoom panel below View");
                 Require(edits.All(b=>b.ActualWidth>=28 && b.ActualHeight>=28 &&
                     b.TranslatePoint(new(),root).Y>=editor.ZoomSelection.TranslatePoint(new(),root).Y+editor.ZoomSelection.ActualHeight &&
-                    b.TranslatePoint(new(),root).Y+b.ActualHeight<=(host ? editor.HostApply : editor.ResetAll).TranslatePoint(new(),root).Y),
+                    b.TranslatePoint(new(),root).Y+b.ActualHeight<=(host ? (FrameworkElement)editor.HostApply : editor.Footer).TranslatePoint(new(),root).Y),
                     "Edit panel below Zoom");
+                if (!host)
+                {
+                    Require(editor.FilePanel.TranslatePoint(new(),root).Y+editor.FilePanel.ActualHeight<=
+                        editor.Draw.TranslatePoint(new(),root).Y,"File above Drawing");
+                    foreach (var button in files)
+                    {
+                        var position=button.TranslatePoint(new(),root);
+                        var label=new TextBlock { Text=(string)button.Content,FontSize=button.FontSize,FontFamily=button.FontFamily };
+                        label.Measure(new(double.PositiveInfinity,double.PositiveInfinity));
+                        Require(button.ActualHeight>=24 && position.Y+button.ActualHeight<=height+.1 &&
+                            button.ActualWidth>=label.DesiredSize.Width+button.Padding.Left+button.Padding.Right,
+                            "Clipped File command "+button.Name);
+                    }
+                }
                 Require(editor.CancelOperation.Visibility==Visibility.Collapsed,"No idle cancellation button");
                 foreach (var b in new[]{editor.Draw,editor.DrawProtection,editor.SelectTool,editor.Undo,editor.Redo,editor.Baseline,
                     host ? editor.HostApply : editor.FullExport,host ? editor.ReturnToHost : editor.ClosePhoto})
@@ -171,13 +202,27 @@ static class WorkspaceTrial
                     Require(b.ActualHeight>=24 && p.X>=0 && p.Y>=0 && p.X+b.ActualWidth<=width+.1 &&
                         p.Y+b.ActualHeight<=height+.1,"Clipped "+b.Name);
                 }
-                editor.PropertiesScroll.ScrollToBottom();
-                Arrange();
-                var y=editor.TwoPoints.TranslatePoint(new(),editor.PropertiesScroll).Y;
-                Require(y>=0 && y+editor.TwoPoints.ActualHeight<=editor.PropertiesScroll.ActualHeight+.1,
-                    "Properties unreachable");
-                editor.PropertiesScroll.ScrollToTop();
-                Arrange();
+                Require(editor.ColorButton.Parent==editor.ViewHeader && editor.ColorButton.ActualHeight>=24 &&
+                    editor.ViewHeader.TranslatePoint(new(),root).Y+editor.ViewHeader.ActualHeight<=
+                    editor.ViewTools.TranslatePoint(new(),root).Y,"ICC in View header");
+                var straighten=editor.StraightenPanel;
+                var quality=editor.QualityPanel;
+                Require(quality.TranslatePoint(new(),root).Y>=straighten.TranslatePoint(new(),root).Y+straighten.ActualHeight &&
+                    quality.IsAncestorOf(editor.AntiAlias) && quality.IsAncestorOf(editor.MethodPicker) &&
+                    quality.IsAncestorOf(editor.Baseline) && editor.MethodPicker.ActualWidth>=163 &&
+                    editor.Canvas.TranslatePoint(new(),root).Y+editor.Canvas.ActualHeight>=
+                    editor.Baseline.TranslatePoint(new(),root).Y+editor.Baseline.ActualHeight,
+                    "Image Quality below Straighten and full-height canvas");
+                Require(straighten.TranslatePoint(new(),root).Y>=curves.TranslatePoint(new(),root).Y+curves.ActualHeight,
+                    "Straighten panel below Curves");
+                foreach (var b in new[]{editor.BestFitButton,editor.HorizontalButton,editor.VerticalButton,editor.TwoPoints})
+                {
+                    var p=b.TranslatePoint(new(),root);
+                    Require(straighten.IsAncestorOf(b) && b.Content is Canvas && b.ToolTip is string { Length:>0 } &&
+                        System.Windows.Automation.AutomationProperties.GetName(b).Length>0 &&
+                        b.ActualWidth>=28 && b.ActualHeight>=28 && p.X+b.ActualWidth<=width+.1 &&
+                        p.Y+b.ActualHeight<=height+.1,"Straighten icon "+b.Name);
+                }
             }
             Require(editor.HandleShortcut(Key.F1,0),"F1");
             Arrange();
@@ -195,7 +240,7 @@ static class WorkspaceTrial
             Require(editor.HandleShortcut(Key.B,ModifierKeys.Control) && editor.Canvas.Compare,"Original");
             editor.DeactivateEditor(editor,EventArgs.Empty);
             Require(!editor.Canvas.Compare,"Compare survived focus loss");
-            Console.WriteLine($"Layout host={host} {width} x {height} list={editor.List.ActualHeight:F1}");
+            Console.WriteLine($"Layout host={host} {width} x {height} list={editor.CurveScroll.ActualHeight:F1}");
         }
         var image=editor.Canvas.Preview;
         for (int i=0;i<original.Features.Length;i++)
@@ -240,6 +285,25 @@ static class WorkspaceTrial
             restored.Features.Zip(state.Features).All(pair=>EditHistory.Same(pair.First.Path,pair.Second.Path)) &&
             state.Pixels.SequenceEqual(restored.Pixels),"Compacted mode replay");
 
+        var loose=state.Protect(0).Unbind(0).Rename(0,"Roof").Unbind(1).ToggleVisibility(1);
+        Require(loose.Features.Count(f=>f.Unbound)==2 && loose.Features[0].WasProtected,
+            "Multiple independent unbound curves");
+        var refined=loose.Edit(0,Line(100)).Insert(0,0,.5);
+        Require(refined.Map==loose.Map && refined.Pixels.SequenceEqual(loose.Pixels),"Unbound refinement");
+        SessionFile.Save(file,"photo.png",new(refined,0),replace:true);
+        var reopened=SessionFile.Open(file).Restore(photo).State;
+        Require(reopened.Features[0] is { Unbound:true,WasProtected:true,Name:"Roof",Path.Parts.Length:3 } &&
+            reopened.Features[1] is { Unbound:true,Visible:false },"Restore unbound curves");
+        var rebound=reopened.Rebind(0).Rebind(1);
+        Require(rebound.Map==reopened.Map && rebound.Source(0,0,0).Y==100 &&
+            rebound.Source(1,0,0).Y==300 && rebound.Source(2,0,0).Y==400,
+            "Solver order after rebinding earlier rows");
+        SessionFile.Save(file,"photo.png",new(rebound,0),replace:true);
+        var replay=SessionFile.Open(file).Restore(photo).State;
+        Require(replay.Source(0,0,0).Y==100 && replay.Delete(1).Source(1,0,0).Y==400,
+            "Replayed solver order after delete");
+        Console.WriteLine("PASS multiple unbound curves, refinement, rebind and session replay");
+
         // Splits retain correspondence and cannot be coalesced like tangent modes.
         var split=new Session(photo).Bind(Line(90));
         for (int n=2;n<=512;n++)
@@ -276,15 +340,19 @@ static class WorkspaceTrial
         string PathFor(string name)=>Path.Combine(directory,name);
         var w=new Editor();
         w.SetPhoto(new Session(photo),PhotoFile.Bitmap(photo,photo.Original),"photo.png");
-        Require(!w.HasUnsavedWork && w.FullExport.IsEnabled,"New photo");
+        Require(!w.HasUnsavedWork && w.FullExport.IsEnabled && w.List.Items.Count==0 &&
+            w.DrawingRow.Visibility==Visibility.Collapsed,"New photo has an empty curve list");
         Click(w.Draw);
         w.AddAnchor(new(55,90));
+        Require(w.DrawingRow.Visibility==Visibility.Visible && w.List.Items.Count==0 &&
+            w.CurveScroll.IsEnabled && !w.List.IsEnabled,"Temporary drawing row without a bound curve");
         Require(w.HandleShortcut(Key.Space,0) && w.PanGesture(MouseButton.Left),"Pan while drawing");
         w.BeginPan(new(40,40),MouseButton.Left);
         Require(w.HandleShortcut(Key.Escape,0) && w.Canvas.First!=null && !w.PanGesture(MouseButton.Left),
             "Escape during pan discarded the trace");
         Require(w.HandleShortcut(Key.Z,ModifierKeys.Control) && w.Canvas.First==null &&
-            w.HandleShortcut(Key.Y,ModifierKeys.Control) && w.Canvas.First!=null,"Anchor history");
+            w.DrawingRow.Visibility==Visibility.Collapsed && w.HandleShortcut(Key.Y,ModifierKeys.Control) &&
+            w.Canvas.First!=null && w.DrawingRow.Visibility==Visibility.Visible,"Drawing row follows anchor history");
         w.MethodPicker.SelectedIndex=2;
         Require(w.HandleShortcut(Key.Z,ModifierKeys.Control) && w.MethodPicker.SelectedIndex==0 &&
             w.Canvas.First!=null,"Sampling undo kept first anchor");
@@ -328,6 +396,17 @@ static class WorkspaceTrial
             await w.Pending;
         }
         Layout(w,false);
+        var beforeDrawing=w.Canvas.State;
+        var firstRow=w.List.Items[0];
+        Click(w.Draw);
+        w.AddAnchor(new(55,100));
+        ((FrameworkElement)w.Content).UpdateLayout();
+        Require(w.DrawingRow.Visibility==Visibility.Visible && w.List.Items.Count==3 &&
+            w.List.Items[0]==firstRow && w.List.SelectedIndex==-1 && !w.InfluenceControls.IsEnabled &&
+            w.DrawingRow.TranslatePoint(new(),w.CurveScroll).Y>=w.List.ActualHeight-w.CurveScroll.VerticalOffset,
+            "Temporary row follows existing curves without changing selection to a draft");
+        Require(w.HandleShortcut(Key.Escape,0) && w.DrawingRow.Visibility==Visibility.Collapsed &&
+            w.Canvas.State==beforeDrawing && w.List.SelectedIndex==2,"Cancel removes only the drawing row");
         w.List.SelectedIndex=-1;
         Require(!w.InfluenceControls.IsEnabled && !w.Radius.IsEnabled && !w.SetRadius.IsEnabled &&
             !w.FullRadius.IsEnabled && w.Radius.Text=="","No radius without a selection");
@@ -341,18 +420,22 @@ static class WorkspaceTrial
         Click(Eye(w,1));
         Click(lockButton);
         await w.Pending;
-        Require(w.Canvas.State!.Features[1] is { Visible:false,Protected:false } &&
-            w.Canvas.State.Map==lockedFrame.Map && w.Canvas.Selected==2 && w.List.SelectedIndex==2 &&
-            lockButton.ToolTip.ToString()!.StartsWith("Lock"),"Unlock hidden curve without changing selection");
+        Require(w.Canvas.State!.Features[1] is { Visible:false,Unbound:true } &&
+            w.Canvas.State.Pixels.SequenceEqual(lockedFrame.Pixels) && w.Canvas.Selected==2 && w.List.SelectedIndex==2 &&
+            lockButton.ToolTip.ToString()!.StartsWith("Bind"),"Unbind hidden curve without changing selection");
         Click(w.Undo);
         await w.Pending;
-        Require(w.Canvas.State!.Features[1] is { Visible:false,Protected:true } && w.Canvas.Selected==2,"Undo unlock");
+        Require(w.Canvas.State!.Features[1] is { Visible:false,Protected:true } && w.Canvas.Selected==2,"Undo unbind");
         Click(w.Redo);
         await w.Pending;
         Click(CurveLock(w,1));
         await w.Pending;
+        Require(w.Canvas.State!.Features[1] is { Visible:false,Protected:false,Unbound:false } &&
+            w.Canvas.Selected==2,"Rebind hidden curve in place");
+        Click(CurveLock(w,1));
+        await w.Pending;
         Require(w.Canvas.State!.Features[1] is { Visible:false,Protected:true } &&
-            CurveLock(w,1).ToolTip.ToString()!.StartsWith("Unlock"),"Relock after redo");
+            CurveLock(w,1).ToolTip.ToString()!.StartsWith("Unbind"),"Relock after redo");
         Click(Eye(w,1));
         // At 5% zoom the two endpoints share the selected anchor's hit area.
         w.ZoomTo(new(0,0),.05);
@@ -382,16 +465,18 @@ static class WorkspaceTrial
         await w.Pending;
         Require(EditName(w,2).Text=="Horizon","Redo rename");
         w.HandleShortcut(Key.Escape,0);
-        Click(w.UnbindButton);
+        Click(CurveLock(w,2));
         await w.Pending;
-        Click(w.BindButton);
+        Click(CurveLock(w,2));
+        await w.Pending;
+        Click(CurveLock(w,2));
         await w.Pending;
         Require(w.Canvas.State!.Features[2].Name=="Horizon","Rebind named curve");
         EditName(w,2).Text="  ";
         Require(w.HandleShortcut(Key.Enter,0) && w.Canvas.State.Features[2].Name==null,"Restore automatic label");
         Click(w.Undo);
         await w.Pending;
-        for (int i=0;i<3;i++) { Click(w.Undo); await w.Pending; }
+        for (int i=0;i<4;i++) { Click(w.Undo); await w.Pending; }
         Require(!w.HasUnsavedWork,"Undo rebind and rename");
         Click(Eye(w,2));
         await w.Pending;

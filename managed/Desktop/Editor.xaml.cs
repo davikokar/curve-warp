@@ -25,6 +25,7 @@ public partial class Editor : Window
     private int priorSelection=-1;
     private EditState? continuation;
     private Frame? pausedBinding;
+    private int pausedIndex;
     private string? draftName;
     private bool extendStart;
     private bool DrawingNew => drawing && (continuation==null || Canvas.Draft==null);
@@ -46,8 +47,7 @@ public partial class Editor : Window
         capture=input;
         inspectionOnly=!edit;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
-        OpenPhoto.Visibility=OpenSession.Visibility=SaveSession.Visibility=ClosePhoto.Visibility=
-            ApplyPreview.Visibility=FullExport.Visibility=Visibility.Collapsed;
+        FilePanel.Visibility=Visibility.Collapsed;
         if (edit)
         {
             HostApply.Visibility=Visibility.Visible;
@@ -56,12 +56,16 @@ public partial class Editor : Window
         }
         else
         {
-            // Inspection has no editing sidebar. Keep the two photo zoom commands accessible.
+            // Inspection has no editing sidebar. Keep display and zoom controls accessible.
+            ViewHeader.Children.Remove(ColorButton);
+            HeaderActions.Children.Add(ColorButton);
+            ZoomPanel.Children.Remove(ZoomHeader);
+            HeaderActions.Children.Add(ZoomHeader);
             ZoomPanel.Children.Remove(ZoomTools);
             ZoomSelection.Visibility=Visibility.Collapsed;
             ZoomTools.Columns=2;
             HeaderActions.Children.Add(ZoomTools);
-            EditingTools.Visibility=CurveTools.Visibility=SamplingTools.Visibility=Visibility.Collapsed;
+            EditingTools.Visibility=CurveTools.Visibility=Visibility.Collapsed;
             HelpButton.Visibility=Visibility.Collapsed;
         }
         ReturnToHost.Visibility=Visibility.Visible;
@@ -143,17 +147,19 @@ public partial class Editor : Window
         DrawProtection.Tag=drawing && drawingProtection ? "ActiveTool" : null;
         SelectTool.Tag=!drawing && State!=null ? "ActiveTool" : null;
         HelpButton.IsEnabled=!loading && !busy && drag==null && pan==null && referenceDrag<0;
-        BindButton.IsEnabled=ready && !drawing && Canvas.Selected<0 && Canvas.Draft!=null;
-        InfluenceControls.IsEnabled=canEdit && Canvas.Selected>=0 && Editable && Canvas.Draft==null;
+        bool draft=!drawing && Canvas.Selected<0 && Canvas.Draft!=null;
+        BindDraft.IsEnabled=ready && draft;
+        if (draft)
+        {
+            DraftLabel.Text=$"{List.Items.Count+1}    "+(draftName==null ? "Unbound" : draftName+" · Unbound");
+            if (DraftRow.Visibility!=Visibility.Visible) CurveScroll.ScrollToBottom();
+        }
+        DraftRow.Visibility=draft ? Visibility.Visible : Visibility.Collapsed;
+        InfluenceControls.IsEnabled=canEdit && Canvas.Selected>=0 && Editable && !State!.Features[Canvas.Selected].Unbound && Canvas.Draft==null;
         Directions.IsEnabled=InfluenceControls.IsEnabled && !RadiusPending;
-        bool selected=ready && Canvas.Selected>=0 && Canvas.Draft==null;
         bool visible=Canvas.Selected>=0 && State!.Features[Canvas.Selected].Visible;
         FitButton.IsEnabled=ActualButton.IsEnabled=State!=null && !loading;
         ZoomSelection.IsEnabled=ready && !Canvas.Hidden && Active!=null && (Canvas.Selected<0 || visible);
-        UnbindButton.IsEnabled=selected && visible;
-        ResetButton.IsEnabled=Directions.IsEnabled;
-        Guard.IsEnabled=BindButton.IsEnabled;
-        Guard.Visibility=Canvas.Draft!=null && !drawing ? Visibility.Visible : Visibility.Collapsed;
         Sources.IsEnabled=!loading && State!=null && !Canvas.Compare;
         Sources.Tag=Canvas.ShowSources ? "ActiveTool" : null;
         GridButton.IsEnabled=Sources.IsEnabled;
@@ -161,6 +167,12 @@ public partial class Editor : Window
         Accuracy.Text=!Canvas.Compare && State is { Approximate:true } current
             ? $"Approximate · ≤ {Math.Ceiling(current.ErrorBound*100)/100:F2} original px":"";
         List.IsEnabled=ready && !drawing && Canvas.Draft==null;
+        bool showDrawing=drawing && Canvas.First!=null;
+        if (showDrawing!=(DrawingRow.Visibility==Visibility.Visible))
+        {
+            DrawingRow.Visibility=showDrawing ? Visibility.Visible : Visibility.Collapsed;
+            if (showDrawing) CurveScroll.ScrollToBottom();
+        }
         if (IsActive && Keyboard.FocusedElement==null) Canvas.Focus();
         UpdateTools(idle);
         if (capture!=null) OpenPhoto.IsEnabled=OpenSession.IsEnabled=false;
@@ -344,7 +356,7 @@ public partial class Editor : Window
 
     private EditState EndDrawing()
     {
-        var before=pausedBinding is { } bound ? Snapshot(bound.State,bound.State.Features.Length-1) :
+        var before=pausedBinding is { } bound ? Snapshot(bound.State,pausedIndex) :
             continuation==null ? Snapshot(State!,priorSelection) :
             continuation with { Method=Method,AntiAlias=AntiAlias.IsChecked==true };
         pausedBinding=null;
@@ -371,7 +383,7 @@ public partial class Editor : Window
         {
             FinishTrace();
             StartPreparation(State!,Canvas.Draft);
-            Refresh("Refine the trace, then bind it or protect it.");
+            Refresh("Refine the trace, then click the broken link to bind it.");
         }
         Canvas.Focus();
     }
@@ -392,7 +404,8 @@ public partial class Editor : Window
             return;
         }
         Canvas.Selected=List.SelectedIndex;
-        Refresh(Canvas.Selected<0?"":!State!.Features[Canvas.Selected].Visible?"Hidden. Its constraint remains active.":
+        Refresh(Canvas.Selected<0?"":!State!.Features[Canvas.Selected].Visible?"Curve hidden.":
+            State.Features[Canvas.Selected].Unbound?"Unbound. Refine the trace without warping the photo.":
             Editable?"Drag the line to move the curve, or drag a square or circle to reshape it.":"Protected where you traced it.");
     }
 
@@ -449,7 +462,7 @@ public partial class Editor : Window
             draftName=restore?.DraftName;
             Canvas.First=restore?.First;
             drawingProtection=restore?.ProtectDraft ?? false;
-            if (bound!=null) DisplayFeatures(bound,bound.State.Features.Length-1);
+            if (bound!=null) DisplayFeatures(bound,pausedIndex);
             else if (restore!=null) List.SelectedIndex=restore.Selected;
             if (Canvas.Draft!=null) StartPreparation(State!,Canvas.Draft);
         }
@@ -595,7 +608,6 @@ public partial class Editor : Window
     }
 
     private void Bind(object sender,RoutedEventArgs e) => CaptureTrace(false);
-    private void Protect(object sender,RoutedEventArgs e) => CaptureTrace(true);
 
     private void CaptureTrace(bool protect,bool automatic=false)
     {
@@ -611,7 +623,7 @@ public partial class Editor : Window
             history.Record(before,Snapshot(frame.State,frame.State.Features.Length-1));
             if (!protect && preparation is { } ready && ready.State==state && ReferenceEquals(ready.Draft,path))
                 preparation=ready with { State=frame.State,Draft=null };
-            else if (frame.State.Features.Any(f=>!f.Protected))
+            else if (frame.State.Features.Any(f=>!f.Protected && !f.Unbound))
                 StartPreparation(frame.State,null);
             ShowFrame(frame);
             busy=false;
@@ -669,13 +681,14 @@ public partial class Editor : Window
         busy=true;
         var timer=Stopwatch.StartNew();
         Refresh("Updating preview…");
-        var warm=preparation is { Draft:null } p && p.State==state ? p.Work : null;
+        var image=Canvas.Preview!;
+        var warm=!state.Features[id].Unbound && preparation is { Draft:null } p && p.State==state ? p.Work : null;
         queue.Submit(token=>
         {
             // Cancelling a pointer revision only cancels its wait, so mouse-up can reuse the work.
             var source=warm?.WaitAsync(token).GetAwaiter().GetResult() ?? state;
             var next=CheckSession(source.Edit(id,path,token));
-            return new(next,PreviewBitmap(next,token));
+            return new(next,next.Map==state.Map ? image : PreviewBitmap(next,token));
         },frame=>
         {
             // A validated frame for this active drag can advance the photo while
@@ -846,7 +859,7 @@ public partial class Editor : Window
         Trace trace;
         if (drag.Id is not Control id || modifiers.HasFlag(ModifierKeys.Control))
             trace=drag.Start.Transform(p=>p+delta);
-        else trace=drag.Start.DragControl(id,delta,Canvas.Selected>=0,
+        else trace=drag.Start.DragControl(id,delta,Canvas.Selected>=0 && !State!.Features[Canvas.Selected].Unbound,
             modifiers.HasFlag(ModifierKeys.Alt),modifiers.HasFlag(ModifierKeys.Shift));
         Canvas.Invalid=false;
         if (Canvas.Selected>=0) Request(trace);

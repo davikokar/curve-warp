@@ -164,7 +164,7 @@ public sealed class Surface : FrameworkElement
         {
             var feature=State.Features[i];
             if (!feature.Visible) continue;
-            if (ShowSources)
+            if (ShowSources && !feature.Unbound)
             {
                 var pen=new Pen(Brushes.White,1.5){DashStyle=DashStyles.Dash};
                 foreach (var c in feature.SourcePath.Parts)
@@ -175,7 +175,7 @@ public sealed class Surface : FrameworkElement
                 }
             }
             if (i==Selected && Draft!=null) continue;
-            Path(feature.Path,feature.Protected?Brushes.SpringGreen:i==Selected?Brushes.Gold:Brushes.DeepSkyBlue,
+            Path(feature.Path,feature.Unbound?Brushes.Cyan:feature.Protected?Brushes.SpringGreen:i==Selected?Brushes.Gold:Brushes.DeepSkyBlue,
                 i==Selected && !feature.Protected && References==null,i==Hovered);
         }
         if (Guide is { } guide)
@@ -185,7 +185,7 @@ public sealed class Surface : FrameworkElement
             dc.DrawLine(new Pen(Brushes.Black,3),a,b);
             dc.DrawLine(new Pen(Brushes.Cyan,1.7){DashStyle=DashStyles.Dash},a,b);
         }
-        if (Draft!=null) Path(Draft,Invalid?Brushes.OrangeRed:Selected<0?Brushes.Cyan:Brushes.Gold,true);
+        if (Draft!=null) Path(Draft,Invalid?Brushes.OrangeRed:Selected<0 || State.Features[Selected].Unbound?Brushes.Cyan:Brushes.Gold,true);
         else if (First is P start) Anchor(start,Brushes.Cyan);
         if (References is { } refs)
         {

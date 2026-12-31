@@ -16,8 +16,14 @@ public partial class Editor
 
     private void UpdateTools(bool idle)
     {
-        TwoPoints.Content=Canvas.References==null ? "Two references…" : "Straighten through points";
-        TwoPoints.IsEnabled=idle && (Directions.IsEnabled || Canvas.References!=null);
+        bool placing=Canvas.References!=null;
+        TwoPoints.IsEnabled=idle && (Directions.IsEnabled || placing);
+        TwoPoints.Tag=placing ? "ActiveTool" : null;
+        ReferenceIcon.Visibility=placing ? Visibility.Collapsed : Visibility.Visible;
+        ConfirmReferencesIcon.Visibility=placing ? Visibility.Visible : Visibility.Collapsed;
+        System.Windows.Automation.AutomationProperties.SetName(TwoPoints,placing ? "Straighten through points" : "Two references");
+        TwoPoints.ToolTip=placing ? "Straighten through points · Click or press Enter to apply. Esc cancels."
+            : "Two references · Drag two points along the curve to define a straight line.";
         var feature=Canvas.Selected<0 ? null : State!.Features[Canvas.Selected];
         if (!ReferenceEquals(feature,displayedFeature))
         {
@@ -69,7 +75,7 @@ public partial class Editor
         Refresh();
     }
 
-    private string CurrentRadius => displayedFeature is { Protected:false } f
+    private string CurrentRadius => displayedFeature is { Protected:false,Unbound:false } f
         ? f.Radius?.ToString(CultureInfo.CurrentCulture) ?? "Full" : "";
 
     private void ResetInput() => Radius.Text=CurrentRadius;
@@ -117,7 +123,7 @@ public partial class Editor
             Canvas.Hidden=false;
             Canvas.References=[trace.Parts[0].A,trace.Parts[^1].D];
             Canvas.Focus();
-            Refresh("Drag the cyan points along the curve. Enter straightens through them. Esc cancels.");
+            Refresh("Drag the cyan points. Click the checkmark or press Enter to straighten. Esc cancels.");
             return;
         }
         try

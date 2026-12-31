@@ -50,9 +50,12 @@ public partial class Editor
         List.Items.Add(row);
     }
 
+    private static string Role(Feature f) => f.Unbound ? "Unbound" : f.Protected ? "Protected" : "Bound";
+
     private static void SetCurveRow(ListBoxItem row,int index,Feature feature)
     {
-        row.Content=$"{index+1}    "+(feature.Name ?? (feature.Protected?"Protected":"Bound"));
+        row.Content=$"{index+1}    "+(feature.Name ?? Role(feature)) +
+            (feature.Unbound && feature.Name!=null ? " · Unbound" : "");
         row.ToolTip=feature.Radius is double radius ? $"{row.Content} · {radius} px" : row.Content;
         row.DataContext=feature;
     }
@@ -74,7 +77,7 @@ public partial class Editor
         var feature=State.Features[index];
         var box=(TextBox)row.Template.FindName("CurveName",row);
         box.MaxLength=Feature.MaxNameLength;
-        box.Text=feature.Name ?? (feature.Protected ? "Protected" : "Bound");
+        box.Text=feature.Name ?? Role(feature);
         nameEditor=box;
         box.Visibility=Visibility.Visible;
         box.Focus();
@@ -99,7 +102,7 @@ public partial class Editor
         var before=State;
         var feature=before.Features[index];
         string text=box.Text.Trim();
-        if (feature.Name==null && text==(feature.Protected ? "Protected" : "Bound")) return;
+        if (feature.Name==null && text==Role(feature)) return;
         if (text.Any(char.IsControl) || text.Length>Feature.MaxNameLength)
         {
             Refresh("Use a single line of up to 100 characters for the curve name.",true);
@@ -152,12 +155,15 @@ public partial class Editor
         if (!List.IsEnabled || State==null || sender is not Button { TemplatedParent:ListBoxItem row }) return;
         int index=List.Items.IndexOf(row);
         if (index<0) return;
-        bool unlock=State.Features[index].Protected;
-        Manage((s,_,t)=>unlock ? s.Unlock(index,t) : s.Protect(index,t),
-            unlock ? "Curve unlocked and bound." : "Protected at its current position.",updateRow:index);
+        var feature=State.Features[index];
+        if (feature.Protected) UnbindCurve(index);
+        else if (feature.Unbound)
+            Manage((s,_,t)=>s.Rebind(index,t),"Bound to the current photo.",updateRow:index);
+        else
+            Manage((s,_,t)=>s.Protect(index,t),"Protected at its current position.",updateRow:index);
     }
 
-    private void ResetCurve(object sender,RoutedEventArgs e) =>
+    private void ResetCurve() =>
         Manage((s,i,t)=>s.Reset(i,t),"Reset to source. The curve remains bound.");
 
     internal Func<string,bool>? ConfirmDeletion { get; set; }
@@ -172,10 +178,11 @@ public partial class Editor
     {
         if (!List.IsEnabled || State==null || index<0 || index>=State.Features.Length) return;
         var feature=State.Features[index];
-        string role=feature.Protected ? "protected" : "bound";
+        string role=Role(feature).ToLowerInvariant();
         string description=feature.Visible ? role : $"hidden, {role}";
         string label=feature.Name==null ? "" : $" “{feature.Name}”";
-        string question=$"Delete curve {index+1}{label} ({description})?\n\nThis removes its contribution to the correction.";
+        string question=$"Delete curve {index+1}{label} ({description})?";
+        if (!feature.Unbound) question+="\n\nThis removes its contribution to the correction.";
         bool confirmed=ConfirmDeletion?.Invoke(question) ??
             MessageBox.Show(this,question,"Delete curve",MessageBoxButton.YesNo,
                 MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
@@ -183,11 +190,11 @@ public partial class Editor
             Manage((s,_,t)=>s.Delete(index,t),"Curve removed.",removedRow:index);
     }
 
-    private void UnbindCurve(object sender,RoutedEventArgs e) =>
-        Manage((s,i,t)=>s.Delete(i,t),"Unbound. Refine the trace, bind it again or press Esc.",true);
+    private void UnbindCurve(int index) =>
+        Manage((s,_,t)=>s.Unbind(index,t),"Unbound. Refine the trace without warping the photo.",updateRow:index);
 
     // Structural operations publish their selection, geometry and raster together.
-    private void Manage(Func<Session,int,CancellationToken,Session> change,string message,bool unbind=false,
+    private void Manage(Func<Session,int,CancellationToken,Session> change,string message,
         int? updateRow=null,int? removedRow=null)
     {
         if (RadiusPending) { Refresh(RadiusHint); return; }
@@ -199,7 +206,7 @@ public partial class Editor
         Refresh("Updating curves…");
         queue.Submit(token=>
         {
-            var next=CheckSession(change(before.State,id,token),unbind ? before.State.Features[id].Path : null);
+            var next=CheckSession(change(before.State,id,token));
             var image=next.Map==before.State.Map ? before.Image :
                 next.Map.Identity ? original : PreviewBitmap(next,token);
             return new(next,image);
@@ -209,15 +216,9 @@ public partial class Editor
             transaction=null;
             if (frame.State==before.State) { Refresh("No change."); return; }
             adjacent=before;
-            int selected=unbind ? -1 : Math.Min(id,frame.State.Features.Length-1);
+            int selected=Math.Min(id,frame.State.Features.Length-1);
             if (removedRow<id) selected=id-1;
-            Canvas.Draft=unbind ? before.State.Features[id].Path : null;
-            draftName=unbind ? before.State.Features[id].Name : null;
-            drawingProtection=unbind && before.State.Features[id].Protected;
-            Canvas.First=Canvas.Draft?.Parts[0].A;
-            if (unbind) Canvas.Hidden=false;
-            history.Record(Snapshot(before.State,id),
-                Snapshot(frame.State,selected) with { Draft=Canvas.Draft,First=Canvas.First,ProtectDraft=drawingProtection,DraftName=draftName });
+            history.Record(Snapshot(before.State,id),Snapshot(frame.State,selected));
             if (updateRow is int index)
             {
                 ShowFrame(frame);
@@ -271,14 +272,15 @@ public partial class Editor
         StopPreparation();
         if (Canvas.Selected>=0)
         {
-            if (!CanResumeBinding) return;
             var feature=State!.Features[Canvas.Selected];
+            if (!feature.Unbound && !CanResumeBinding) return;
+            pausedIndex=Canvas.Selected;
             pausedBinding=new(State,Canvas.Preview!);
             Canvas.Draft=feature.Path;
             draftName=feature.Name;
             Canvas.First=feature.Path.Parts[0].A;
-            drawingProtection=feature.Protected;
-            DisplayFeatures(adjacent!,-1);
+            drawingProtection=feature.Protected || feature.WasProtected;
+            DisplayFeatures(feature.Unbound ? new Frame(State.Delete(pausedIndex),Canvas.Preview!) : adjacent!,-1);
         }
         continuation=Unbound();
         extendStart=atStart;
@@ -321,11 +323,12 @@ public partial class Editor
         bool onAnchor=(anchor.Position-p).Length*Canvas.View.Scale<=9;
         int index=anchor.Id.Slot==0?0:anchor.Id.Segment+1;
         bool interior=index>0 && index<trace.Parts.Length;
-        if (onAnchor && !interior && (selected<0 || CanResumeBinding))
+        bool unbound=selected<0 || state.Features[selected].Unbound;
+        if (onAnchor && !interior && (unbound || CanResumeBinding))
             Add("Continue drawing",()=>ContinueDrawing(index==0));
         if (selected>=0 && state.Features[selected].Protected)
         {
-            Add("Unbind protected feature",()=>UnbindCurve(this,new RoutedEventArgs()));
+            Add("Unbind protected feature",()=>UnbindCurve(selected));
             return menu;
         }
         if (onAnchor)
@@ -338,13 +341,18 @@ public partial class Editor
                 menu.Items.Add(new Separator());
             }
             Add("Remove anchor",()=>ChangeTrace(path=>path.Remove(index)),
-                trace.Parts.Length>1 && (interior || selected<0));
-            if (!interior && selected>=0 && !CanResumeBinding) Refresh("Unbind before extending or trimming an endpoint.");
+                trace.Parts.Length>1 && (interior || unbound));
+            if (!interior && !unbound && !CanResumeBinding) Refresh("Unbind before extending or trimming an endpoint.");
         }
         else
         {
             var (part,t)=trace.Nearest(p);
             Add("Insert anchor",()=>InsertAnchor(part,t),t>0 && t<1);
+        }
+        if (!unbound)
+        {
+            Add("Reset to source",ResetCurve);
+            Add("Unbind curve",()=>UnbindCurve(selected));
         }
         return menu;
     }

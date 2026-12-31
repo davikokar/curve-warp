@@ -18,7 +18,7 @@ public sealed record SessionDocument(Session State,int Selected=-1,Trace? Draft=
 // File names in the manifest are labels and are never resolved as paths.
 public sealed class SessionFile
 {
-    private const int Version=3, MaxData=8*1024*1024, MaxManifest=4096;
+    private const int Version=4, MaxData=8*1024*1024, MaxManifest=4096;
     private const int MaxRecords=512, MaxActive=64, MaxTraceParts=1024, MaxParts=16384;
     private sealed record Manifest(int Version,string OriginalName,int Width,int Height,int RasterWidth,
         int RasterHeight,string OriginalHash,string DataHash,string FeatureHash,string PreviewHash,double ErrorBound);
@@ -133,11 +133,12 @@ public sealed class SessionFile
             document.First,document.Drawing,document.Grid,document.Sources,document.Hidden);
         var correction=new Correction(config,MethodName(document.Method),document.AntiAlias);
         var names=session.Features.Where(f=>f.Name!=null).Select(f=>new CurveName(f.Id,f.Name!)).ToArray();
-        bool named=names.Length>0 || document.DraftName!=null;
+        bool states=config.Geometry.Any(item=>item.Kind>=Change.Unbind);
+        bool named=states || names.Length>0 || document.DraftName!=null;
         var data=named ? JsonSerializer.SerializeToUtf8Bytes(new NamedCorrection(correction,names,document.DraftName),Options)
             : JsonSerializer.SerializeToUtf8Bytes(correction,Options);
         Require(data.Length<=MaxData,"This session exceeds the size limit.");
-        var header=new Manifest(named ? Version : 2,Path.GetFileName(originalName),p.Width,p.Height,p.RasterWidth,
+        var header=new Manifest(states ? Version : named ? 3 : 2,Path.GetFileName(originalName),p.Width,p.Height,p.RasterWidth,
             p.RasterHeight,Fingerprint(p),Hash(data),FeatureHash(session),Hash(session.Pixels),session.ErrorBound);
         string temp=Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!,Path.GetRandomFileName());
         using var file=new FileStream(temp,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None);
@@ -197,7 +198,7 @@ public sealed class SessionFile
         {
             var root=json.RootElement;
             Require(root.ValueKind==JsonValueKind.Object && root.TryGetProperty("Version",out var number) &&
-                number.ValueKind==JsonValueKind.Number && number.TryGetInt32(out int version) && version is 1 or 2 or Version,
+                number.ValueKind==JsonValueKind.Number && number.TryGetInt32(out int version) && version is 1 or 2 or 3 or Version,
                 "Unsupported Curve Warp session version. This build reads versions 1 through 3.");
         }
         var header=Parse<Manifest>(metadata);
@@ -208,7 +209,7 @@ public sealed class SessionFile
             header.OriginalHash.Length==64 && header.FeatureHash.Length==64 && header.PreviewHash.Length==64);
         var bytes=Entry("curves.json",MaxData);
         Require(Hash(bytes)==header.DataHash,"Session data is damaged.");
-        var named=header.Version==Version ? Parse<NamedCorrection>(bytes) : null;
+        var named=header.Version>=3 ? Parse<NamedCorrection>(bytes) : null;
         var data=header.Version==1
             ? new Correction(Parse<Configuration>(bytes),MethodName(Interpolation.CatmullRom),true)
             : named?.Correction ?? Parse<Correction>(bytes);
@@ -258,27 +259,36 @@ public sealed class SessionFile
                 Require(c.A.Length<=extent && c.B.Length<=extent && c.C.Length<=extent && c.D.Length<=extent);
             }
         }
-        var active=new Dictionary<int,bool>();
+        var active=new Dictionary<int,Change>();
         for (int n=0;n<config.Geometry.Length;n++)
         {
             var item=config.Geometry[n] ?? throw new InvalidDataException("Missing geometry record.");
             bool binding=item.Kind is Change.Binding or Change.Protection;
-            Require(Enum.IsDefined(item.Kind) && (item.Trace!=null)==
-                (binding || item.Kind is Change.Target or Change.Modes));
+            Require((manifest.Version>=4 || item.Kind<Change.Unbind) && Enum.IsDefined(item.Kind) && (item.Trace!=null)==
+                (binding || item.Kind is Change.Target or Change.Modes or Change.Refine));
             if (item.Trace!=null) CheckTrace(item.Trace);
             if (binding)
             {
                 Require(item.Id==n+1 && item.Trace!.Knots.IsEmpty && active.Count<MaxActive,"Invalid curve ID or capture.");
-                active.Add(item.Id,item.Kind==Change.Protection);
+                active.Add(item.Id,item.Kind);
             }
             else
             {
-                Require(active.TryGetValue(item.Id,out bool guard) &&
-                    (item.Kind==Change.Removal || guard==(item.Kind==Change.Unlock)),
-                    "Invalid curve reference.");
+                Require(active.TryGetValue(item.Id,out var role),"Invalid curve reference.");
+                bool allowed=item.Kind switch
+                {
+                    Change.Removal=>true,
+                    Change.Unbind=>role!=Change.Unbind,
+                    Change.Rebind or Change.Refine=>role==Change.Unbind,
+                    Change.Unlock=>role==Change.Protection,
+                    _=>role==Change.Binding
+                };
+                Require(allowed,"Invalid curve state.");
+                if (item.Kind==Change.Refine) Require(item.Trace!.Knots.IsEmpty);
                 if (item.Kind==Change.Removal) active.Remove(item.Id);
-                if (item.Kind==Change.Conversion) active[item.Id]=true;
-                if (item.Kind==Change.Unlock) active[item.Id]=false;
+                if (item.Kind==Change.Unbind) active[item.Id]=Change.Unbind;
+                if (item.Kind==Change.Conversion) active[item.Id]=Change.Protection;
+                if (item.Kind is Change.Unlock or Change.Rebind) active[item.Id]=Change.Binding;
             }
             if (item.Kind==Change.Split) Require(item.Part is >=0 and <1024 && item.Value is >0 and <1);
             else Require(item.Part==null && (item.Value==null || item.Kind==Change.Radius && item.Value>0));
@@ -325,6 +335,9 @@ public sealed class SessionFile
                 Change.Reset=>state.Reset(i,token),
                 Change.Radius=>state.SetRadius(i,item.Value,token),
                 Change.Conversion=>state.Protect(i,token),
+                Change.Unbind=>state.Unbind(i,token),
+                Change.Refine=>state.Refine(i,item.Trace!),
+                Change.Rebind=>state.Rebind(i,token),
                 Change.Unlock=>state.Unlock(i,token),
                 Change.Removal=>state.Delete(i,token),
                 _=>throw new InvalidDataException("Unknown curve data.")

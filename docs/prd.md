@@ -298,7 +298,7 @@ Use solid unbound lines, green protection indicators, highlighted selection, squ
 | FR-UI-005 | 0.5 · Must | Curve Panel |
 | FR-UI-006 | 0.5 · Must | Properties Panel |
 | FR-UI-007 | 1.0 · Must | Preview Panel |
-| FR-UI-008 | 1.0 · Should | Status Bar with coordinates, zoom and contextual help |
+| FR-UI-008 | 1.0 · Should | Status bar with coordinates and contextual help, current zoom percentage in the Zoom heading |
 | FR-UI-009 | 0.5 · Must | Product-specific final output (Export full resolution or Apply), Cancel and Reset |
 | FR-UI-010 | 1.0 · Must | Collapsible panels |
 | FR-UI-011 | 1.0 · Should | Dark and light themes |

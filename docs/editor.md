@@ -10,11 +10,13 @@ The left panel highlights the active tool in blue. Hover over an icon for its na
 | Draw protection · line with lock | Finishing protects the trace at its current position. |
 | Select · arrow | The default on opening a photo and after finishing. Select curves and edit their controls. |
 
-Switch between drawing tools without losing anchors. To refine a trace before binding, choose **Select** after placing at least two points. Drag the round handles to shape the curve, then choose **Bind curve** or **Protect feature**. With only one point, Select discards it. Undo immediately after automatic binding or protection also returns to the unbound trace.
+Switch between drawing tools without losing anchors. To refine a trace before binding, choose **Select** after placing at least two points. Drag the round handles to shape the curve, then click the cyan broken link on the **Unbound** draft row to bind. Click the open lock to protect it. With only one point, Select discards it. Undo immediately after automatic binding or protection also returns to the unbound trace.
 
 Desktop session files retain unfinished anchors. The drawing tool is transient. Reopened unfinished polylines start in Draw line, so choose Draw protection before finishing a protection trace.
 
 ## View panel · Desktop and Photoshop
+
+Click **ICC on** or **ICC off** beside the View heading to toggle display color management. Hover for profile details or warnings. This affects only the display. In read-only Photoshop inspection, the ICC button stays in the top bar (NFR-QUAL-008/021).
 
 The four icons below Drawing have tooltips. Blue marks active settings. View changes leave the correction and Undo history intact (FR-UI-003/031, FR-VIS-001/004/009/011).
 
@@ -27,7 +29,7 @@ The four icons below Drawing have tooltips. Blue marks active settings. View cha
 
 ## Zoom panel · Desktop and Photoshop
 
-The icons below View change the viewport without changing the correction. Hover for the command and shortcut (FR-UI-003/031–034).
+The Zoom heading shows the current percentage when a photo is open (FR-UI-008). The icons below View change the viewport without changing the correction. Hover for the command and shortcut (FR-UI-003/031–034).
 
 | Icon | Action | Shortcut |
 | --- | --- | --- |
@@ -35,7 +37,13 @@ The icons below View change the viewport without changing the correction. Hover 
 | Magnifier with 1:1 · 100% | Show one image pixel per screen pixel. | Ctrl+1 |
 | Magnifier with a curve · Zoom to curve | Frame the selected visible curve or draft, including its handles. | Ctrl+2 |
 
-Zoom to curve stays disabled until there is a visible curve to frame. A draft needs at least two points. In read-only Photoshop inspection, Fit and 100% appear in the header because the editing sidebar is hidden.
+Zoom to curve stays disabled until there is a visible curve to frame. A draft needs at least two points. In read-only Photoshop inspection, the zoom percentage, Fit and 100% appear in the header because the editing sidebar is hidden.
+
+## Image Quality panel · Desktop and Photoshop
+
+Below Straighten, **Anti-alias** reduces moiré in compressed areas. **Interpolation** selects the sampling method. Both affect the full-resolution view at 100% and above, Desktop full-resolution export and Photoshop Apply (NFR-QUAL-018/019). The fast preview stays bilinear.
+
+With another interpolation selected, hold **Hold for bicubic** or Ctrl+I on a corrected full-resolution view to compare with bicubic using the same anti-alias setting. Release to return to the selected method.
 
 ## Edit panel · Desktop and Photoshop
 
@@ -81,7 +89,13 @@ The radius box accepts **Full**. Enter commits the value and Esc restores the pr
 
 **Fast preview** appears at reduced scale or during an edit. At 100% or above, let **Refining…** finish before judging pixels. **Full resolution** uses the visible region from the original with the final sampling settings shown in its tooltip. Holding a comparison temporarily replaces that view. If inspection fails, hover over **Preview only** for details and click the **1:1** magnifier to retry. In Photoshop, hover over disabled **Apply** for guidance.
 
+## File panel · Desktop
+
+The File panel above Drawing groups **Open photo**, **Open session**, **Save session**, **Close photo**, **Export preview PNG** and **Export full resolution** (FR-DESK-001 through FR-DESK-004). During file operations, the cancellation button appears beside Shortcuts. Right-click the Curves heading for **Reset all**. Photoshop uses **Apply** and **Discard and return** in place of the File panel (FR-UI-009).
+
 ## M8.2 candidate · Closing, saving and exporting
+
+The bottom right shows the image format, filename, original dimensions and preview dimensions. Hover to read the complete text if the name is long.
 
 Desktop marks unsaved work with an asterisk in the title. Save session keeps editable curves, unfinished traces and sampling settings. **Export preview PNG** writes the interactive RGB8 or RGBA8 raster without overlays or an embedded ICC profile. The tooltip and save dialog show the dimensions. **Export full resolution** renders at original dimensions. Neither image command clears the asterisk.
 
@@ -89,7 +103,7 @@ Opening another photo or session, closing the photo and closing the window offer
 
 In Photoshop the title identifies the active target. **Apply** submits the full-resolution correction. **Discard and return** exits immediately without writing. The window close button asks before discarding edits. The prompt offers no file commands.
 
-In compact windows scroll the Straighten section below Curves to reach all its controls. Hover over a shortened status message to see the full text.
+The Straighten panel stays below Curves, with all four commands in one row. Hover over a shortened status message to see the full text.
 
 ## M8.1 · Saving a correction
 
@@ -241,7 +255,7 @@ Generic numeric conversions initially slowed RGB8 sampling. Specializing the per
 
 FR-BIND-001/002, NFR-PERF-003–005. Append `-p:BaseOutputPath=bin/Prewarm/` to the standard Release build for `managed/Desktop/bin/Prewarm/Release/net9.0-windows/CurveWarp.Desktop.exe`.
 
-Choose **Select** before finishing to refine an unbound trace. The editor prepares the solver while the trace is editable. Releasing an unbound drag or editing the trace through its menu refreshes the preparation. **Bind curve** reuses matching preparation. Finishing with Draw line binds immediately and starts preparation for the first target edit.
+Choose **Select** before finishing to refine an unbound trace. The editor prepares the solver while the trace is editable. Releasing an unbound drag or editing the trace through its menu refreshes the preparation. Clicking the draft row's broken link reuses matching preparation. Finishing with Draw line binds immediately and starts preparation for the first target edit.
 
 Windows x64, .NET 9 Release. Run `python benchmarks/editor_trial.py` to check that preparation leaves the draft unbound, stale traces are replaced, cancelling a drag preserves usable work and the prepared JPEG edit matches the cold pixels. Run `dotnet managed/EditorTests/bin/Release/net9.0-windows/CurveWarp.EditorTests.dll --bends` for the larger case. On a 6000 × 4000 domain with a 1024 × 683 preview, one three-segment handle edit took 950 ms cold and 67 ms after 804 ms of separate preparation. These are individual solve and preview measurements excluding display. The sweep peaked at 395 MiB and retained 25 strict, 27 approximate and two folded cases.
 
@@ -380,11 +394,11 @@ FR-DEF-001/004/008/016/019–024/026/028/037/042, FR-STR-003, FR-VIS-004, FR-UI-
 
 Build the solution normally for the automated checks. Append `-p:BaseOutputPath=bin/Influence/` to the Release build for the separate test executable at `managed/Desktop/bin/Influence/Release/net9.0-windows/CurveWarp.Desktop.exe`.
 
-1. Select a visible bound curve in the **Curves** panel. **Influence radius** stays below the list and shows the setting for the selected curve. It is disabled when no curve is selected or the selected curve is hidden or protected (FR-UI-005/006, FR-DEF-001/004). Replace **Full** with a positive radius in original image pixels. Press Enter or **Set**. Gold text indicates an uncommitted value. Esc in the box restores the current setting. **Full** restores the previous unrestricted behavior. Each new moving curve starts at Full. Hidden curves keep their settings and remain active.
+1. Select a visible bound curve in the **Curves** panel. **Influence radius** stays below the list and shows the setting for the selected curve. It is disabled when no curve is selected or the selected curve is hidden, unbound or protected (FR-UI-005/006, FR-DEF-001/004). Replace **Full** with a positive radius in original image pixels. Press Enter or **Set**. Gold text indicates an uncommitted value. Esc in the box restores the current setting. **Full** restores the previous unrestricted behavior. Each new moving curve starts at Full. Hidden curves keep their settings and remain active.
 2. Turn on **Grid** to see how the correction moves a regular grid drawn in original coordinates. Try a smaller radius to concentrate the correction near the feature. Smooth falloff wraps around both endpoints. A radius too narrow for the mesh or the requested movement can cause a rejection. Increase the radius or reduce the movement. The editor keeps the last accepted result and never increases a manual radius on its own.
 3. Each moving curve has its own setting. For an exact stationary exterior, set a finite radius for **every** moving curve. A Full curve allows the shared solution to extend across the image. Protection and the fixed edges still apply. The [solver notes](algorithms.md#fixed-influence-in-the-editor) describe how overlap and the conservative cutoff work.
-4. **Two references…** starts with cyan points at the ends of the selected target. Drag either along the curve. Press Enter or **Straighten through points** to project onto their line. Esc cancels. Coincident references and projections that collapse or reverse the trace are rejected. A successful fit takes one Undo step.
-5. **Reset all** removes all curves and restores the original preview in one undoable step. **Cancel session** closes the photo and clears history after confirmation when edits are present. **Cancel** in the upper toolbar still cancels just the current edit.
+4. In **Straighten**, the icons from left to right are **Best fit**, **Horizontal**, **Vertical** and **Two references** (FR-STR-001/003/004/005, FR-UI-031). Hover over an icon for its action. **Two references** starts with cyan points at the ends of the selected target. Drag either along the curve. Click the highlighted checkmark or press Enter to project onto their line. Esc cancels. Coincident references and projections that collapse or reverse the trace are rejected. A successful fit takes one Undo step.
+5. **Reset all** removes all curves and restores the original preview in one undoable step. **Close photo** closes the photo and clears history after confirmation when edits are present.
 6. **Apply preview…** writes a new opaque RGB8 PNG from the accepted preview without overlays. It refuses existing filenames, invalid drafts and unfinished work. The preview is capped at 1024 px on the longer side and carries no original ICC profile or metadata. It cannot resume an editing session. Use Export full resolution for original dimensions. Apply to the active Photoshop layer remains open.
 
 #### M3 verification
@@ -401,18 +415,19 @@ The Full setting retained 25 strict results, 27 approximate results and two reje
 
 FR-CURVE-011–016, FR-BIND-003–005, FR-PROT-002, FR-UI-019, FR-VIS-001, FR-HIST-001–003, AC-010/012/018/023.
 
-Select a bound or protected row under **Curves**. The commands above the list apply to that row. The editor numbers rows by their current position. Undo and Redo restore the operation's selection.
+Select a row under **Curves** to edit it. The editor numbers rows by their current position. Undo and Redo restore the operation's selection.
 
 | Command | Result |
 |---|---|
+| Drawing… | After the first point, a temporary row appears below the existing curves. You can scroll the list while drawing. Finish to replace the row with the new curve, or press Esc to cancel. The empty list keeps its dark background (FR-UI-005, FR-CURVE-001). |
 | Eye beside each curve | Click the eye to hide that curve and its controls without changing selection. Click the crossed-out eye to show it again. Hidden curves still affect the correction. Undo and Redo restore visibility, and Desktop saves it with the session (FR-UI-019). |
-| Curve name | Double-click the label between the lock and bin. Enter or click elsewhere to save, or press Esc to cancel. Clear the name to restore **Bound** or **Protected**. Names can be up to 100 characters. Hover over a shortened label to see it in full. Undo and Redo include renaming (FR-UI-017). |
-| Lock beside the eye | Click an open lock to protect the curve at its current position. Click a closed lock to make it bound and movable again. The photo, visibility and selection stay the same. You can undo and redo either change (FR-PROT-002, FR-UI-027). |
-| Reset | Return a moving target to its original source and retain a stationary constraint. On a corrected preview the original position can differ from where you drew the curve. |
-| Unbind | Remove the constraint, recompute the others and keep the visible target as a cyan editable trace. Refine and bind again, protect it or press Esc to discard the trace. |
+| Curve name | Double-click the label between the lock and bin. Enter or click elsewhere to save, or press Esc to cancel. Clear the name to restore **Bound**, **Protected** or **Unbound**. Names can be up to 100 characters. Hover over a shortened label to see it in full. Undo and Redo include renaming (FR-UI-017). |
+| State beside the eye | Click the open lock (**Bound**) to protect the current position. Click the closed lock (**Protected**) to unbind. Click the cyan broken link (**Unbound**) to bind to the current photo with Full influence. Each step keeps the row, name, visibility and selection. Undo restores the previous state (FR-BIND-001/003, FR-PROT-002, FR-UI-027). |
+| Reset to source (FR-BIND-004) | Right-click a visible bound curve and choose **Reset to source** to return its target to its original source and retain a stationary constraint. On a corrected preview the original position can differ from where you drew the curve. |
+| Unbind from the line menu | Right-click a bound line to unbind directly. Unbinding removes its contribution and recomputes the remaining constraints, so the photo may change. The cyan trace stays editable without affecting the photo. Several curves can be unbound at once. Use the bin to discard one. |
 | Bin at the right of each row | Click the bin to delete that curve, including a hidden or protected curve. The Delete key targets the selected curve. Check the curve number and choose Yes to remove its contribution, or No to cancel. Deleting another row keeps your current curve selected. Deleting the last curve restores the original. Undo restores the deleted curve (FR-BIND-005). |
 
-Desktop saves custom names in version 3 sessions. Older builds cannot open these files. Save a separate copy if you need to use an older build. Sessions without custom names still use version 2.
+Desktop writes version 4 when the saved history includes unbinding, refining a listed unbound curve or rebinding. Older builds cannot open version 4. Keep a separate copy for older builds. Other sessions still use version 3 for custom names and version 2 otherwise.
 
 Right-click the first or last square of an unbound trace or the endpoint of a freshly drawn line and choose **Continue drawing** (FR-CURVE-001, FR-CURVE-002). Click to extend that end. Esc restores the original. A fresh automatic binding or protection is temporarily suspended and replaced when you finish drawing. If the original binding is no longer available for direct extension, unbind first. Saving during an extension preserves the placed segments as a finished, editable trace.
 
@@ -440,7 +455,7 @@ See [existing bindings](algorithms.md#existing-bindings--v05-m2) for the inverse
 
 FR-HIST-001/002/003/006, FR-DEF-028, NFR-PERF-012, NFR-MEM-001, AC-012/016/018/023.
 
-- While drawing, Undo and Redo step through the last 50 anchor clicks. Esc cancels the unfinished trace without replacing the existing Redo branch. Finishing records the trace and automatic binding or protection separately. Undo once to refine the unbound trace and again to undo its creation or extension. Each subsequent unbound drag is one operation. Esc on a finished unbound trace steps back past its retained refinements and creation. Redo can recover the trace.
+- While drawing, Undo and Redo step through the last 50 anchor clicks. Esc cancels the unfinished trace without replacing the existing Redo branch. Finishing records the trace and automatic binding or protection separately. Undo once to refine the unbound trace and again to undo its creation or extension. Each subsequent unbound drag is one operation. Esc on a temporary draft from Select or Undo steps back past its retained refinements and creation. Redo can recover the trace.
 - Bind and Protect each record one operation. Undo restores the editable trace. Redo restores the original correspondence, including features captured on a corrected preview. Esc during capture keeps the trace editable.
 - Each completed anchor, handle or whole-curve drag and each straightening command records one changed result. If a release fails after a valid intermediate preview, Undo reverses the accepted part of the drag. Redo restores only that valid result. An unchanged or wholly rejected edit adds nothing.
 - During a drag use Esc to cancel. While a released edit is still processing, Undo cancels that pending edit. During history navigation, rapid commands update the requested position. Esc stops a pending restore at the last displayed state.

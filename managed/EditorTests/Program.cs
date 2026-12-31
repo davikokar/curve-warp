@@ -801,7 +801,7 @@ static class Program
             window.AddAnchor(new(1377.3,364.2));
             Press(window.SelectTool);
             window.Canvas.Draft=window.Canvas.Draft!.Move(new(0,1),new(0,-35)).Move(new(0,2),new(0,-35));
-            Press(window.BindButton);
+            Press(window.BindDraft);
         }
         void PressKey(Key key)
         {
@@ -879,7 +879,7 @@ static class Program
         Check(window.Canvas.State!.Features.Single().Path.Parts.Length==1 &&
             window.Canvas.Cursor==Cursors.Arrow && window.Canvas.Preview==original,"automatic identity bind");
         Press(window.Undo);
-        Check(window.BindButton.IsEnabled && window.Canvas.Guide==null &&
+        Check(window.BindDraft.IsEnabled && window.Canvas.Guide==null &&
             window.Canvas.Draft!.Parts.Length==1 && window.Canvas.Draft.Parts[0].D==new Point(1350,350),
             "double-click finishes without a stray segment");
         var trace=window.Canvas.Draft!;
@@ -901,16 +901,19 @@ static class Program
         Check(window.Canvas.Draft==trace && window.Canvas.Preview==original,"undo unbound drag");
         Shortcut(Key.Y);
         Check(window.Canvas.Draft==refined,"redo unbound drag");
-        window.Guard.RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
+        window.BindDraft.RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
         PressKey(Key.Escape);
-        Check(window.Canvas.Draft==refined && window.Guard.IsEnabled && window.List.Items.Count==0,
-            "cancel pending protection");
-        Press(window.Guard);
+        Check(window.Canvas.Draft==refined && window.BindDraft.IsEnabled && window.List.Items.Count==0,
+            "cancel pending binding");
+        Press(window.BindDraft);
+        Press(WorkspaceTrial.CurveLock(window,0));
+        Press(window.Undo);
         Press(window.Undo);
         Check(window.Canvas.Draft==refined && window.List.Items.Count==0,"undo early protection");
         Press(window.Redo);
+        Press(window.Redo);
         Check(window.Canvas.State!.Features[0].Protected,"redo early protection");
-        for (int i=0;i<3;i++) Press(window.Undo);
+        for (int i=0;i<4;i++) Press(window.Undo);
         Check(!window.Undo.IsEnabled && window.Canvas.First==null && window.Canvas.Draft==null,"undo creation");
         Press(window.Draw);
         window.AddAnchor(new(100,200));
@@ -929,7 +932,7 @@ static class Program
             "stale draft replaced without changing binding");
         Console.WriteLine($"{label} background preparation after bind {timer.Elapsed.TotalMilliseconds:F1} ms");
         timer.Restart();
-        Press((Button)window.Directions.Children[0]);
+        Press(window.BestFitButton);
         Check(window.Canvas.Preview!=original,"display edit");
         Console.WriteLine($"{label} first WPF command {timer.Elapsed.TotalMilliseconds:F1} ms");
         var accepted=window.Canvas.State!;
@@ -1031,7 +1034,7 @@ static class Program
             window.AddAnchor(new Point(650+1500*i,1710+i*114)*scale);
         Press(window.SelectTool);
         var speculative=window.PendingPreparation!;
-        Press(window.BindButton);
+        Press(window.BindDraft);
         Check(window.PendingPreparation==speculative,"reuse preparation through bind");
         var joined=window.Canvas.State!;
         var source=joined.Features[0].Path;
@@ -1397,8 +1400,8 @@ static class Program
         Check(window.Canvas.Preview==image && window.Canvas.State!.Features[1].Protected &&
               !window.Directions.IsEnabled,"protect after fixed-edge edit");
         Press(window.Undo);
-        Check(window.Canvas.State==shifted && window.Guard.IsEnabled,"undo preview protection");
-        Press(window.Guard);
+        Check(window.Canvas.State==shifted && window.BindDraft.IsEnabled,"undo preview protection");
+        Press(window.Redo);
         window.List.SelectedIndex=0;
         window.Request(Translate(2));
         Drain();
@@ -1433,17 +1436,16 @@ static class Program
         // preview-bound second curve and both fixed-angle commands.
         window.SetPhoto(new(photo),original,"two lines");
         Press(window.Draw);
-        var directions=(System.Windows.Controls.Primitives.UniformGrid)window.Directions.Children[1];
         window.AddAnchor(new(130,180));
         window.AddAnchor(new(610,185));
         PressKey(Key.Enter);
-        Press((Button)directions.Children[0]);
+        Press(window.HorizontalButton);
         var horizontal=window.Canvas.State!;
         Press(window.Draw);
         window.AddAnchor(new(1030,530));
         window.AddAnchor(new(1034,860));
         PressKey(Key.Enter);
-        Press((Button)directions.Children[1]);
+        Press(window.VerticalButton);
         var both=window.Canvas.State!;
         Check(!horizontal.Map.Identity && !both.Pixels.SequenceEqual(horizontal.Pixels),"both targets edited");
         for (int i=0;i<6;i++) Press(window.Undo);
@@ -1467,11 +1469,11 @@ static class Program
         Press(window.Sources);
         Press(WorkspaceTrial.Eye(window,1));
         Check(window.Canvas.Selected==0 && window.List.SelectedIndex==0 &&
-            !window.Canvas.State!.Features[1].Visible && window.ResetButton.IsEnabled,"hide another curve");
+            !window.Canvas.State!.Features[1].Visible && window.Directions.IsEnabled,"hide another curve");
         Press(window.Undo);
         Check(window.Canvas.Selected==0 && window.Canvas.State!.Features[1].Visible,"undo another row's eye");
         Press(WorkspaceTrial.Eye(window,0));
-        Check(window.Canvas.ShowSources && Equals(window.Sources.Tag,"ActiveTool") && !window.ResetButton.IsEnabled && !window.UnbindButton.IsEnabled &&
+        Check(window.Canvas.ShowSources && Equals(window.Sources.Tag,"ActiveTool") && !window.Directions.IsEnabled &&
             !window.Canvas.State!.Features[0].Visible && window.Canvas.State.Map==both.Map,"hidden controls");
         Press(window.Undo);
         window.InsertAnchor(0,.45);
@@ -1486,7 +1488,10 @@ static class Program
         Press(WorkspaceTrial.CurveLock(window,0));
         Check(window.Canvas.State!.Features[0].Protected && !window.Directions.IsEnabled,"convert guard");
         Press(window.Undo);
-        Press(window.ResetButton);
+        var resetMenu=window.AnchorMenu(window.Canvas.View.Screen(both.Features[0].Path.Parts[0].A))!;
+        resetMenu.Items.OfType<MenuItem>().Single(i=>Equals(i.Header,"Reset to source"))
+            .RaiseEvent(new System.Windows.RoutedEventArgs(MenuItem.ClickEvent));
+        Drain();
         Check(window.Canvas.State!.Features.Length==2 && window.Canvas.State.Map!=both.Map,"reset selection");
         Press(window.Undo);
         string? question=null;
@@ -1503,15 +1508,25 @@ static class Program
         window.ConfirmDeletion=null;
         Check(window.List.Items.Count==1 && window.Canvas.State!.Features[0]==both.Features[1],"delete earlier");
         Press(window.Undo);
-        Press(window.UnbindButton);
-        Check(window.Canvas.Draft==both.Features[0].Path && window.BindButton.IsEnabled,"unbound draft");
+        Press(WorkspaceTrial.CurveLock(window,0));
+        Press(WorkspaceTrial.CurveLock(window,0));
+        Check(window.Canvas.State!.Features[0].Unbound && window.List.Items.Count==2 &&
+            !window.InfluenceControls.IsEnabled && !window.Directions.IsEnabled &&
+            ((ListBoxItem)window.List.Items[0]).Content.ToString()!.EndsWith("Unbound"),"unbound row");
         Press(window.Undo);
-        Check(window.Canvas.State!.Map==both.Map && window.List.Items.Count==2,"undo unbind");
+        Check(window.Canvas.State!.Features[0].Protected,"undo unbind");
         Press(window.Redo);
-        PressKey(Key.Escape);
-        Check(window.List.Items.Count==1 && window.Canvas.Draft==null,"discard unbound trace");
+        Check(!window.HandleShortcut(Key.Escape,0) && window.List.Items.Count==2 &&
+            window.Canvas.Draft==null,"retain unbound curve");
+        var loose=window.Canvas.State!;
+        window.InsertAnchor(0,.5);
+        Drain();
+        Check(window.Canvas.State!.Map==loose.Map && window.Canvas.State.Features[0].Path.Parts.Length==2,
+            "Refine unbound row without warping");
         Press(window.Undo);
-        Check(window.List.Items.Count==2,"undo after discarded trace");
+        Press(window.Undo);
+        Press(window.Undo);
+        Check(window.Canvas.State!.Map==both.Map,"restore original binding");
 
         window.SetPhoto(new(photo),original,"controls");
         BindBow();
@@ -1520,10 +1535,14 @@ static class Program
         window.PlaceReference(0,new(550,320));
         window.PlaceReference(1,new(950,325));
         var refs=window.Canvas.References!.ToArray();
-        Check(!window.ApplyPreview.IsEnabled && !window.UnbindButton.IsEnabled &&
-            window.Canvas.State==start,"references provisional");
+        Check(!window.ApplyPreview.IsEnabled && !window.List.IsEnabled &&
+            window.Canvas.State==start && window.ConfirmReferencesIcon.Visibility==System.Windows.Visibility.Visible &&
+            window.ReferenceIcon.Visibility==System.Windows.Visibility.Collapsed && window.TwoPoints.IsEnabled &&
+            !window.Directions.IsEnabled && window.TwoPoints.ToolTip.ToString()!.Contains("Enter"),"references provisional");
         PressKey(Key.Escape);
-        Check(window.Canvas.References==null && window.Canvas.State==start,"cancel references");
+        Check(window.Canvas.References==null && window.Canvas.State==start &&
+            window.ReferenceIcon.Visibility==System.Windows.Visibility.Visible &&
+            window.TwoPoints.ToolTip.ToString()!.StartsWith("Two references"),"cancel references");
         Press(window.TwoPoints);
         window.PlaceReference(0,new(550,320));
         window.PlaceReference(1,new(950,325));
@@ -1615,7 +1634,9 @@ static class Program
         window.CancelOperation.RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
         AwaitFile(saving);
         Check(!File.Exists(cancelled) && window.Canvas.State==local && window.Undo.IsEnabled,"cancel export");
-        Press(window.ResetAll);
+        Check(window.ResetAll.IsEnabled,"Reset all menu available");
+        window.ResetAll.RaiseEvent(new System.Windows.RoutedEventArgs(MenuItem.ClickEvent));
+        Drain();
         Check(window.Canvas.State!.Features.IsEmpty && window.Canvas.Preview==original &&
             !window.InfluenceControls.IsEnabled && window.Radius.Text=="","reset clears the selected radius");
         Press(window.Undo);
@@ -1661,7 +1682,7 @@ static class Program
         {
             var item=ContinueAt(point)!;
             item.RaiseEvent(new System.Windows.RoutedEventArgs(MenuItem.ClickEvent));
-            Check(window.CanFinish && !window.BindButton.IsEnabled,"resume at endpoint");
+            Check(window.CanFinish && !window.BindDraft.IsEnabled,"resume at endpoint");
         }
         ExtendAt(new(120,510));
         RoutedKey(Key.Back,true,window.Canvas);
@@ -1702,7 +1723,7 @@ static class Program
             "backspace trims the resumed end");
         window.AddAnchor(new(75,480));
         PressKey(Key.Escape);
-        Check(window.Canvas.Draft==originalTrace && window.BindButton.IsEnabled,"cancel extension");
+        Check(window.Canvas.Draft==originalTrace && window.BindDraft.IsEnabled,"cancel extension");
         ExtendAt(new(120,510));
         window.AddAnchor(new(90,490));
         var extended=window.Canvas.Draft!;
@@ -1718,13 +1739,13 @@ static class Program
         Check(!window.HandleShortcut(Key.Back,0) && window.Canvas.Draft==extended,"ignore after finish");
         window.ClearSession();
         AwaitFile(window.OpenSessionFile(extending,_=>Path.Combine(Path.GetDirectoryName(output)!,"large.jpg")));
-        Check(window.BindButton.IsEnabled && EditHistory.Same(window.Canvas.Draft,extended) &&
+        Check(window.BindDraft.IsEnabled && EditHistory.Same(window.Canvas.Draft,extended) &&
             ContinueAt(new(90,490))!=null,"reopen extended trace");
-        Press(window.BindButton);
+        Press(window.BindDraft);
         Check(window.Canvas.State!.Features.Length==2 && window.Canvas.State.Pixels.SequenceEqual(local.Pixels),
             "finish resumed trace without jump");
         Press(WorkspaceTrial.CurveLock(window,window.Canvas.Selected));
-        Press(window.UnbindButton);
+        Press(WorkspaceTrial.CurveLock(window,window.Canvas.Selected));
         Press(window.Undo);
         Press(window.Redo);
         ExtendAt(new(950,540));

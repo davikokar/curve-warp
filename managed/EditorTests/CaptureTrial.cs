@@ -108,6 +108,7 @@ internal static class CaptureTrial
             Check(actual.SequenceEqual(rgb),"ROI sample mismatch");
         }
         Inspect(true);
+        Check(window.ColorButton.Parent==window.HeaderActions,"Inspection keeps ICC available");
         window.ColorButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Inspect(false);
         window.PanBy(new(113,-51));
@@ -191,7 +192,8 @@ internal static class CaptureTrial
                 "Preview must only return by cancellation");
             foreach (var b in new[]{window.OpenPhoto,window.OpenSession,window.SaveSession,
                 window.ApplyPreview,window.FullExport,window.ClosePhoto})
-                Check(!b.IsEnabled && b.Visibility==Visibility.Collapsed,"Unexpected file command "+b.Content);
+                Check(!b.IsEnabled && window.FilePanel.Visibility==Visibility.Collapsed &&
+                    window.FilePanel.IsAncestorOf(b),"Unexpected file command "+b.Content);
         }
         void Press(Button button)
         {
@@ -229,15 +231,15 @@ internal static class CaptureTrial
         Wait(window.Pending);
         Check(canvas.State!.Features.Single().Path.Parts.Length==1,"automatic captured line");
         Press(window.Undo);
-        Check(window.BindButton.IsEnabled && canvas.Draft!.Parts.Length==1,"Double-click finishes captured trace");
+        Check(window.BindDraft.IsEnabled && canvas.Draft!.Parts.Length==1,"Double-click finishes captured trace");
         var endpoint=canvas.View.Screen(new(150,500));
         var resume=window.AnchorMenu(endpoint)!.Items.OfType<MenuItem>().Single(i=>Equals(i.Header,"Continue drawing"));
         resume.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         window.AddAnchor(new(100,450));
         Check(canvas.Draft!.Parts.Length==2 && canvas.Draft.Parts[0].D.X==150,"Extend captured trace");
         PressKey(Key.Escape);
-        Check(canvas.Draft!.Parts.Length==1 && window.BindButton.IsEnabled,"Restore captured trace");
-        Press(window.BindButton);
+        Check(canvas.Draft!.Parts.Length==1 && window.BindDraft.IsEnabled,"Restore captured trace");
+        Press(window.BindDraft);
         var boundMenu=window.AnchorMenu(canvas.View.Screen(new(150,500)));
         Check(boundMenu!=null && !boundMenu.Items.OfType<MenuItem>().Any(i=>Equals(i.Header,"Continue drawing")),
             "Bound endpoint cannot extend");
@@ -265,7 +267,9 @@ internal static class CaptureTrial
               canvas.Detail is { Baseline:not null } detail && detail.Corrected!=detail.Original,
               "Edited inspection must use the original capture");
         RenderFailures(capture,moved);
-        Press(window.ResetAll);
+        Check(window.ResetAll.IsEnabled,"Reset all menu available");
+        window.ResetAll.RaiseEvent(new System.Windows.RoutedEventArgs(MenuItem.ClickEvent));
+        Wait(window.Pending);
         Check(canvas.State!.Map.Identity && window.ViewShortcut(Key.P,ModifierKeys.Control),"Reset and draw");
         window.AddAnchor(new(150,700));
         Press(window.DrawProtection);
@@ -279,7 +283,7 @@ internal static class CaptureTrial
         PressKey(Key.Enter);
         Check(canvas.State!.Features.Single() is { Protected:true,Path.Parts.Length:2 },
             "Extend freshly protected trace without changing its role");
-        Press(window.UnbindButton);
+        Press(WorkspaceTrial.CurveLock(window,0));
         var unboundMenu=window.AnchorMenu(canvas.View.Screen(new(150,700)))!;
         unboundMenu.Items.OfType<MenuItem>().Single(i=>Equals(i.Header,"Continue drawing"))
             .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
@@ -297,8 +301,13 @@ internal static class CaptureTrial
         {
             Press(window.Draw);
             window.AddAnchor(new(150,y));
+            int count=canvas.State!.Features.Length;
+            Check(window.List.Items.Count==count && window.DrawingRow.Visibility==Visibility.Visible &&
+                window.CurveScroll.IsEnabled && !window.List.IsEnabled,"Show captured curves while drawing");
             window.AddAnchor(new(1350,y));
             PressKey(Key.Enter);
+            Check(window.List.Items.Count==count+1 && window.DrawingRow.Visibility==Visibility.Collapsed,
+                "Finished curve replaces temporary row");
         }
         WorkspaceTrial.Layout(window,true);
         var lockedImage=canvas.Preview;
@@ -308,8 +317,12 @@ internal static class CaptureTrial
             canvas.Preview==lockedImage,"Rename protected curve in Photoshop");
         window.List.SelectedIndex=2;
         Press(WorkspaceTrial.CurveLock(window,0));
-        Check(!canvas.State!.Features[0].Protected && canvas.Selected==2 && canvas.Preview==lockedImage,
-            "Unlock captured protection by row");
+        Check(canvas.State!.Features[0].Unbound && canvas.Selected==2,
+            "Unbind captured protection by row");
+        lockedImage=canvas.Preview;
+        Press(WorkspaceTrial.CurveLock(window,0));
+        Check(!canvas.State!.Features[0].Unbound && !canvas.State.Features[0].Protected &&
+            canvas.Preview==lockedImage,"Bind captured curve without a jump");
         Press(WorkspaceTrial.CurveLock(window,0));
         Check(canvas.State!.Features[0].Protected && canvas.Selected==2 && canvas.Preview==lockedImage,
             "Relock captured curve by row");

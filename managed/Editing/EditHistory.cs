@@ -5,7 +5,8 @@ namespace CurveWarp.Editing;
 
 // Selection travels with a command. Viewport and comparison are independent.
 public sealed record EditState(Session.Checkpoint Session,int Selected,Trace? Draft=null,
-    Point? First=null,bool Drawing=false,Interpolation Method=Interpolation.CatmullRom,bool AntiAlias=true);
+    Point? First=null,bool Drawing=false,Interpolation Method=Interpolation.CatmullRom,bool AntiAlias=true,
+    bool ProtectDraft=false,string? DraftName=null);
 
 // Single UI writer. Rapid navigation moves the requested cursor ahead of the
 // published one. Only the winning preview revision may confirm that move.
@@ -28,7 +29,8 @@ public sealed class EditHistory
     {
         if (Pending) throw new InvalidOperationException("History restore in progress.");
         if (before.Session==after.Session && before.First==after.First && !SamplingChanged(before,after) &&
-            before.Drawing==after.Drawing && Same(before.Draft,after.Draft)) return;
+            before.Drawing==after.Drawing && before.ProtectDraft==after.ProtectDraft && before.DraftName==after.DraftName &&
+            Same(before.Draft,after.Draft)) return;
         entries.RemoveRange(published,entries.Count-published);
         entries.Add((before,after));
         if (entries.Count>Capacity) entries.RemoveAt(0);
@@ -53,13 +55,13 @@ public sealed class EditHistory
 
     // Finishing or cancelling a drawing removes its local anchor steps. Keep
     // applied sampling commands without bringing the unfinished trace back.
-    public void KeepSampling(EditHistory destination,int selected)
+    public void KeepSampling(EditHistory destination,EditState baseline)
     {
-        EditState WithoutTrace(EditState state) =>
-            state with { Selected=selected,Draft=null,First=null,Drawing=false };
+        EditState WithSampling(EditState state) =>
+            baseline with { Method=state.Method,AntiAlias=state.AntiAlias };
         foreach (var (before,after) in entries.Take(published))
             if (SamplingChanged(before,after))
-                destination.Record(WithoutTrace(before),WithoutTrace(after));
+                destination.Record(WithSampling(before),WithSampling(after));
     }
 
     // Discard a finished but unbound trace and its refinements together.
@@ -75,6 +77,7 @@ public sealed class EditHistory
         Confirm();
         foreach (var (before,after) in changes)
             if (SamplingChanged(before,after))
-                Record(before with { Draft=null,First=null },after with { Draft=null,First=null });
+                Record(before with { Draft=null,First=null,ProtectDraft=false },
+                    after with { Draft=null,First=null,ProtectDraft=false });
     }
 }

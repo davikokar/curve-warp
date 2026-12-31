@@ -3,7 +3,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import tempfile
+from trial_workspace import trial_folder
 
 import numpy as np
 from PIL import Image
@@ -48,7 +48,7 @@ def verify_joint(path):
 
 def main():
     Path("build").mkdir(exist_ok=True)
-    folder = Path(tempfile.mkdtemp(dir="build", prefix="history-"))
+    folder = trial_folder("history-")
     print(folder, flush=True)
     photos = {}
     for name in PHOTOS:

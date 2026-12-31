@@ -16,8 +16,6 @@ public partial class Editor
 
     private void UpdateTools(bool idle)
     {
-        GridButton.IsEnabled=!loading && State!=null && !Canvas.Compare;
-        GridButton.Background=Canvas.ShowGrid?Brushes.SteelBlue:Brushes.DimGray;
         TwoPoints.Content=Canvas.References==null ? "Two references…" : "Straighten through points";
         TwoPoints.IsEnabled=idle && (Directions.IsEnabled || Canvas.References!=null);
         var feature=Canvas.Selected<0 ? null : State!.Features[Canvas.Selected];
@@ -145,9 +143,7 @@ public partial class Editor
 
     private void ResetSession(object sender,RoutedEventArgs e)
     {
-        if (drawing) anchors.KeepSampling(history,priorSelection);
-        drawing=false;
-        anchors.Clear();
+        if (drawing) EndDrawing();
         Manage((s,_,_)=>new Session(s.Photo),"All curves cleared. Undo to restore.");
     }
 
@@ -161,8 +157,11 @@ public partial class Editor
         queue.Cancel();
         StopPreparation();
         history.Clear();
+        continuation=null;
+        extendStart=false;
         anchors.Clear();
-        adjacent=transaction=null;
+        adjacent=transaction=pausedBinding=null;
+        draftName=null;
         ResetInput();
         List.SelectedIndex=-1;
         List.Items.Clear();

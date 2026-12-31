@@ -2,6 +2,8 @@
 
 Run from the checkout root in PowerShell on an interactive x64 desktop. All generated files below stay in ignored directories. No step installs a Photoshop plug-in or requires Photoshop to run.
 
+Benchmarks using `trial_folder` remove their own generated images, sessions and buffers when Python exits, including after an assertion failure. To inspect those files, set `$env:CURVE_WARP_KEEP_TRIALS="1"` before running the benchmark and use `Remove-Item Env:CURVE_WARP_KEEP_TRIALS` afterward to restore automatic cleanup. A forced process termination can leave files behind.
+
 ## Prerequisites
 
 For [M9.3.1](m931.md), use the .NET 10 tools below. M7 and earlier .NET 9 instructions describe historical builds. For versioned archives, license inventory and isolated lifecycle tests see [M9.3](m93.md). The Adobe SDK and native toolchain below apply to Photoshop development.

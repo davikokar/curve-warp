@@ -27,11 +27,17 @@ public sealed class Photo(int width,int height,int rasterWidth,int rasterHeight,
 public sealed record Feature(Trace Path,bool Protected,Trace SourcePath,bool Visible=true,double? Radius=null)
 {
     public int Id { get; internal init; }
+    public const int MaxNameLength=100;
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Name { get; internal init; }
+    internal static bool ValidName(string name) => name.Length is >0 and <=MaxNameLength &&
+        name==name.Trim() && !name.Any(char.IsControl);
+    internal Feature? BeforeProtection { get; init; }
 }
 
 // Structural changes can depend on an earlier accepted map. Retain only
 // geometry, never a chain of live solver sessions, previews or input events.
-internal enum Change { Binding, Protection, Target, Modes, Split, Reset, Radius, Conversion, Removal }
+internal enum Change { Binding, Protection, Target, Modes, Split, Reset, Radius, Conversion, Removal, Unlock }
 internal sealed record GeometryChange(Change Kind,int Id,Trace? Trace=null,double? Value=null,int? Part=null)
 {
     // Runtime-only baseline for cancelling redundant mode changes, never serialized.
@@ -127,12 +133,13 @@ public sealed class Session
         }
     }
 
-    public Session Bind(Trace path,bool protect=false,CancellationToken token=default)
+    public Session Bind(Trace path,bool protect=false,CancellationToken token=default,string? name=null)
     {
         token.ThrowIfCancellationRequested();
         if (!path.Knots.IsEmpty) path=path with { Knots=[] };
         int id=Geometry.Count+1;
-        var next=Features.Add(new Feature(path,protect,SourceTrace(path,token)){Id=id});
+        if (name!=null && !Feature.ValidName(name)) throw new ArgumentException("Invalid curve name.");
+        var next=Features.Add(new Feature(path,protect,SourceTrace(path,token)){Id=id,Name=name});
         var geometry=Append(new(protect?Change.Protection:Change.Binding,id,path));
         if (protect && engine.InitialOnly)
             return new(Photo,next,Create(Photo,next),pixels,geometry);
@@ -213,6 +220,13 @@ public sealed class Session
         return new(Photo,features,candidate,output,Append(change));
     }
 
+    public Session Rename(int id,string? name)
+    {
+        if (name!=null && !Feature.ValidName(name)) throw new ArgumentException("Invalid curve name.");
+        if (Features[id].Name==name) return this;
+        return new(Photo,Features.SetItem(id,Features[id] with { Name=name }),engine,pixels,Geometry);
+    }
+
     public Session ToggleVisibility(int id) => new(Photo,Features.SetItem(id,
         Features[id] with { Visible=!Features[id].Visible }),engine,pixels,Geometry);
 
@@ -246,7 +260,6 @@ public sealed class Session
     public Session Delete(int id,CancellationToken token=default)
     {
         token.ThrowIfCancellationRequested();
-        if (!Features[id].Visible) throw new ArgumentException("Show this curve first.");
         var remaining=Features.RemoveAt(id);
         if (remaining.IsEmpty) return new(Photo);
         var change=new GeometryChange(Change.Removal,Features[id].Id);
@@ -256,11 +269,21 @@ public sealed class Session
 
     public Session Protect(int id,CancellationToken token=default)
     {
-        var f=Movable(id);
+        var f=Features[id];
         var path=f.Path with { Knots=[] };
         var next=engine.AsProtection(id,path.Parts.ToArray(),token);
-        return Publish(next,Features.SetItem(id,new Feature(path,true,SourceTrace(path,token)){Id=f.Id}),
+        var locked=new Feature(path,true,SourceTrace(path,token),f.Visible){Id=f.Id,Name=f.Name,BeforeProtection=f};
+        return Publish(next,Features.SetItem(id,locked),
             new(Change.Conversion,f.Id),token);
+    }
+
+    public Session Unlock(int id,CancellationToken token=default)
+    {
+        var f=Features[id];
+        var (next,restored)=engine.AsBinding(id,token);
+        var moving=restored ? f.BeforeProtection! with { Visible=f.Visible,Name=f.Name } :
+            new Feature(f.Path,false,SourceTrace(f.Path,token),f.Visible,f.BeforeProtection?.Radius){Id=f.Id,Name=f.Name};
+        return Publish(next,Features.SetItem(id,moving),new(Change.Unlock,f.Id),token);
     }
 
     // Editable display of a preview binding's inverse. The engine keeps

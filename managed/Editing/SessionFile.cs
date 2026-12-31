@@ -12,13 +12,13 @@ public sealed class SessionLimitException(string message) : IOException(message)
 
 public sealed record SessionDocument(Session State,int Selected=-1,Trace? Draft=null,Point? First=null,
     bool Drawing=false,bool Grid=false,bool Sources=false,bool Hidden=false,
-    Interpolation Method=Interpolation.CatmullRom,bool AntiAlias=true);
+    Interpolation Method=Interpolation.CatmullRom,bool AntiAlias=true,string? DraftName=null);
 
 // A versioned data format. Only the two expected entries are read, in memory.
 // File names in the manifest are labels and are never resolved as paths.
 public sealed class SessionFile
 {
-    private const int Version=2, MaxData=8*1024*1024, MaxManifest=4096;
+    private const int Version=3, MaxData=8*1024*1024, MaxManifest=4096;
     private const int MaxRecords=512, MaxActive=64, MaxTraceParts=1024, MaxParts=16384;
     private sealed record Manifest(int Version,string OriginalName,int Width,int Height,int RasterWidth,
         int RasterHeight,string OriginalHash,string DataHash,string FeatureHash,string PreviewHash,double ErrorBound);
@@ -26,6 +26,10 @@ public sealed class SessionFile
         Trace? Draft,Point? First,bool Drawing,bool Grid,bool Sources,bool Hidden);
     // Keep the strict v1 payload intact. The v2 wrapper requires both sampling fields.
     private sealed record Correction(Configuration Editor,string Interpolation,bool AntiAlias);
+    private sealed record CurveName(int Id,string Name);
+    private sealed record NamedCorrection(Correction Correction,CurveName[] Names,string? DraftName);
+    private readonly CurveName[] names;
+    private readonly string? draftName;
     private static string MethodName(Interpolation method)=>method switch
     {
         Interpolation.CatmullRom=>"catmull-rom",
@@ -57,8 +61,10 @@ public sealed class SessionFile
     private readonly Interpolation method;
     private readonly bool antiAlias;
     public bool UsesLegacyDefaults => manifest.Version==1;
-    private SessionFile(Manifest header,Correction data)
+    private SessionFile(Manifest header,Correction data,NamedCorrection? named)
     {
+        names=named?.Names ?? [];
+        draftName=named?.DraftName;
         manifest=header;
         config=data.Editor;
         antiAlias=data.AntiAlias;
@@ -126,9 +132,12 @@ public sealed class SessionFile
             document.Selected<0?null:session.Features[document.Selected].Id,document.Draft,
             document.First,document.Drawing,document.Grid,document.Sources,document.Hidden);
         var correction=new Correction(config,MethodName(document.Method),document.AntiAlias);
-        var data=JsonSerializer.SerializeToUtf8Bytes(correction,Options);
+        var names=session.Features.Where(f=>f.Name!=null).Select(f=>new CurveName(f.Id,f.Name!)).ToArray();
+        bool named=names.Length>0 || document.DraftName!=null;
+        var data=named ? JsonSerializer.SerializeToUtf8Bytes(new NamedCorrection(correction,names,document.DraftName),Options)
+            : JsonSerializer.SerializeToUtf8Bytes(correction,Options);
         Require(data.Length<=MaxData,"This session exceeds the size limit.");
-        var header=new Manifest(Version,Path.GetFileName(originalName),p.Width,p.Height,p.RasterWidth,
+        var header=new Manifest(named ? Version : 2,Path.GetFileName(originalName),p.Width,p.Height,p.RasterWidth,
             p.RasterHeight,Fingerprint(p),Hash(data),FeatureHash(session),Hash(session.Pixels),session.ErrorBound);
         string temp=Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!,Path.GetRandomFileName());
         using var file=new FileStream(temp,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None);
@@ -188,8 +197,8 @@ public sealed class SessionFile
         {
             var root=json.RootElement;
             Require(root.ValueKind==JsonValueKind.Object && root.TryGetProperty("Version",out var number) &&
-                number.ValueKind==JsonValueKind.Number && number.TryGetInt32(out int version) && version is 1 or Version,
-                "Unsupported Curve Warp session version. This build reads versions 1 and 2.");
+                number.ValueKind==JsonValueKind.Number && number.TryGetInt32(out int version) && version is 1 or 2 or Version,
+                "Unsupported Curve Warp session version. This build reads versions 1 through 3.");
         }
         var header=Parse<Manifest>(metadata);
         Require(header.Width>0 && header.Height>0 && header.RasterWidth is >0 and <=1024 &&
@@ -199,10 +208,11 @@ public sealed class SessionFile
             header.OriginalHash.Length==64 && header.FeatureHash.Length==64 && header.PreviewHash.Length==64);
         var bytes=Entry("curves.json",MaxData);
         Require(Hash(bytes)==header.DataHash,"Session data is damaged.");
+        var named=header.Version==Version ? Parse<NamedCorrection>(bytes) : null;
         var data=header.Version==1
             ? new Correction(Parse<Configuration>(bytes),MethodName(Interpolation.CatmullRom),true)
-            : Parse<Correction>(bytes);
-        var result=new SessionFile(header,data);
+            : named?.Correction ?? Parse<Correction>(bytes);
+        var result=new SessionFile(header,data,named);
         result.Validate();
         return result;
     }
@@ -263,16 +273,21 @@ public sealed class SessionFile
             }
             else
             {
-                Require(active.TryGetValue(item.Id,out bool guard) && (!guard || item.Kind==Change.Removal),
+                Require(active.TryGetValue(item.Id,out bool guard) &&
+                    (item.Kind==Change.Removal || guard==(item.Kind==Change.Unlock)),
                     "Invalid curve reference.");
                 if (item.Kind==Change.Removal) active.Remove(item.Id);
                 if (item.Kind==Change.Conversion) active[item.Id]=true;
+                if (item.Kind==Change.Unlock) active[item.Id]=false;
             }
             if (item.Kind==Change.Split) Require(item.Part is >=0 and <1024 && item.Value is >0 and <1);
             else Require(item.Part==null && (item.Value==null || item.Kind==Change.Radius && item.Value>0));
         }
         Require(config.Invisible.Distinct().Count()==config.Invisible.Length &&
             config.Invisible.All(active.ContainsKey) && (config.Selected==null || active.ContainsKey(config.Selected.Value)));
+        Require(names.Length<=active.Count && names.All(n=>n!=null && active.ContainsKey(n.Id) &&
+            n.Name!=null && Feature.ValidName(n.Name)) && names.DistinctBy(n=>n.Id).Count()==names.Length &&
+            (draftName==null || config.Draft!=null && Feature.ValidName(draftName)),"Invalid curve names.");
         if (config.Draft!=null) CheckTrace(config.Draft);
         if (config.Drawing && config.Draft!=null)
             Require(config.Draft.Knots.IsEmpty && config.Draft.Modes.IsEmpty &&
@@ -310,17 +325,19 @@ public sealed class SessionFile
                 Change.Reset=>state.Reset(i,token),
                 Change.Radius=>state.SetRadius(i,item.Value,token),
                 Change.Conversion=>state.Protect(i,token),
+                Change.Unlock=>state.Unlock(i,token),
                 Change.Removal=>state.Delete(i,token),
                 _=>throw new InvalidDataException("Unknown curve data.")
             };
             Require(state.Geometry.Count==count+1 && state.Geometry[^1].Kind==item.Kind,"Inconsistent curve data.");
         }
+        foreach (var entry in names) state=state.Rename(Index(entry.Id),entry.Name);
         foreach (int id in config.Invisible) state=state.ToggleVisibility(Index(id));
         token.ThrowIfCancellationRequested();
         Require(state.ErrorBound==manifest.ErrorBound && FeatureHash(state)==manifest.FeatureHash &&
             Hash(state.Pixels)==manifest.PreviewHash,
             "This editor could not reproduce the saved correction. The current session was kept.");
         return new(state,config.Selected is int selected?Index(selected):-1,config.Draft,config.First,
-            config.Drawing,config.Grid,config.Sources,config.Hidden,method,antiAlias);
+            config.Drawing,config.Grid,config.Sources,config.Hidden,method,antiAlias,draftName);
     }
 }

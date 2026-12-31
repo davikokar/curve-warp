@@ -1,7 +1,7 @@
 """RGB16 PNG round trips and native-depth sampling. Uses local OpenCV only for testing."""
 import struct
 import subprocess
-import tempfile
+from trial_workspace import trial_folder
 import zlib
 import os
 from pathlib import Path
@@ -13,7 +13,7 @@ from PIL import Image, ImageCms
 from skimage import data_dir
 from interpolation_reference import check_samples
 
-folder = Path(tempfile.mkdtemp(prefix="rgb16-", dir="build"))
+folder = trial_folder("rgb16-")
 print(folder, flush=True)
 dll = Path("managed/EditorTests/bin") / os.getenv("CURVE_WARP_OUTPUT", "") / "Release/net10.0-windows/CurveWarp.EditorTests.dll"
 profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()

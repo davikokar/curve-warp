@@ -31,6 +31,8 @@ Reset requests the original source position at every sample. For captures on a d
 
 Deleting an early guard keeps the original triangulation and rebuilds the fixed vertex set from the perimeter and surviving guard chains, including shared vertices. Drop the removed guard's error allowance. Deleting a moving or later protected curve drops its equations. Solve the remaining absolute configuration before publishing it. Converting a target to protection captures the currently visible line through the accepted inverse and retains the current map at conversion.
 
+Unlocking keeps the accepted map without solving. Restore the previous moving binding, including inserted anchors, when the conversion frame is still current. Otherwise bind the visible trace through the current inverse and carry over any previous influence radius. For an initial protection curve, release its fixed vertices while retaining the perimeter and all pins shared with surviving guards. Subsequent edits use the resulting moving constraints (FR-PROT-002).
+
 ## 3. Mesh and constraints
 
 Start with a regular grid and consistent diagonal convention. Include the true final row and column. Store vertex coordinates in full-resolution pixels at every preview level. Use local refinement near strong curvature, mask boundaries and unresolved constraint residuals.

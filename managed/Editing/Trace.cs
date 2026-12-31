@@ -45,6 +45,16 @@ public sealed record Trace(ImmutableArray<Cubic> Parts)
     private ImmutableArray<Tangent> Types => Modes.IsEmpty
         ? [..Enumerable.Repeat(Tangent.Auto,Parts.Length+1)] : Modes;
 
+    // Unbound only. Binding establishes fresh correspondence for the whole trace.
+    public Trace Extend(Point point,bool atStart)
+    {
+        var parts=atStart ? Parts.Insert(0,Cubic.Line(point,Parts[0].A))
+                          : Parts.Add(Cubic.Line(Parts[^1].D,point));
+        if (Modes.IsEmpty) return new Trace(parts);
+        var modes=Modes.SetItem(atStart ? 0 : Parts.Length,Tangent.Auto);
+        return new Trace(parts) { Modes=atStart ? modes.Insert(0,Tangent.Auto) : modes.Add(Tangent.Auto) };
+    }
+
     public Trace Insert(int part,double t)
     {
         var (a,b)=Parts[part].Split(t);

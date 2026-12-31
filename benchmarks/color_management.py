@@ -3,7 +3,7 @@ import io
 import os
 from pathlib import Path
 import subprocess
-import tempfile
+from trial_workspace import trial_folder
 
 import numpy as np
 from PIL import Image, ImageCms
@@ -18,7 +18,7 @@ native = profiles / os.getenv("CURVE_WARP_ICC_NATIVE", "Dell_U3223QE_Native_v2.i
 display = profiles / os.getenv("CURVE_WARP_ICC_DISPLAY", "Dell_U3223QE_DCIP3_v2.icm")
 print("ICC test targets", native, display, flush=True)
 v4 = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
-folder = Path(tempfile.mkdtemp(prefix="color-", dir="build"))
+folder = trial_folder("color-")
 print(folder, flush=True)
 bad = bytearray(adobe.read_bytes())
 bad[136:140] = b"\xff" * 4

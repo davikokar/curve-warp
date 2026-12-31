@@ -20,10 +20,52 @@ static class WorkspaceTrial
         button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     }
 
+    internal static Button Eye(Editor editor,int index) => RowButton(editor,index,"Eye");
+    internal static Button CurveLock(Editor editor,int index) => RowButton(editor,index,"CurveLock");
+
+    internal static Button Bin(Editor editor,int index) => RowButton(editor,index,"CurveBin");
+
+    private static Button RowButton(Editor editor,int index,string name)
+    {
+        ((FrameworkElement)editor.Content).UpdateLayout();
+        var row=(ListBoxItem)editor.List.Items[index];
+        row.ApplyTemplate();
+        return (Button)row.Template.FindName(name,row);
+    }
+
+    internal static TextBox EditName(Editor editor,int index)
+    {
+        ((FrameworkElement)editor.Content).UpdateLayout();
+        var row=(ListBoxItem)editor.List.Items[index];
+        row.ApplyTemplate();
+        editor.BeginRename(row);
+        var box=(TextBox)row.Template.FindName("CurveName",row);
+        Require(box.Visibility==Visibility.Visible && box.SelectedText==box.Text &&
+            editor.Canvas.Selected==index,"Select curve name for editing");
+        return box;
+    }
+
     public static void Layout(Editor editor,bool host)
     {
         var root=(FrameworkElement)editor.Content;
         Require(editor.List.Items.Count==3,"Expected three curves");
+        foreach (var button in new[]{editor.Draw,editor.DrawProtection,editor.SelectTool})
+            Require(button.Content is Canvas && button.ToolTip is string { Length:>0 } &&
+                System.Windows.Automation.AutomationProperties.GetName(button).Length>0,"Drawing icon "+button.Name);
+        var views=new[]{editor.Sources,editor.GridButton,editor.Overlays,editor.OriginalButton};
+        Require(editor.ViewTools.Children.Count==4 && views.All(b=>b.Parent==editor.ViewTools &&
+            b.Content is Canvas && b.ToolTip is string { Length:>0 } &&
+            System.Windows.Automation.AutomationProperties.GetName(b).Length>0),"View icons and tooltips");
+        var zooms=new[]{editor.FitButton,editor.ActualButton,editor.ZoomSelection};
+        Require(editor.ZoomTools.Children.Count==3 && zooms.All(b=>b.Parent==editor.ZoomTools &&
+            b.Content is Canvas && b.ToolTip is string { Length:>0 } &&
+            System.Windows.Automation.AutomationProperties.GetName(b).Length>0),"Zoom icons and tooltips");
+        var edits=new[]{editor.Undo,editor.Redo};
+        Require(editor.EditTools.Children.Count==2 && edits.All(b=>b.Parent==editor.EditTools &&
+            b.Content is Canvas && ToolTipService.GetShowOnDisabled(b) &&
+            System.Windows.Automation.AutomationProperties.GetName(b)==b.Name) &&
+            editor.Undo.ToolTip.ToString()!.Contains("Ctrl+Z") && editor.Redo.ToolTip.ToString()!.Contains("Ctrl+Y"),
+            "Edit icons and history shortcuts");
         int selected=editor.List.SelectedIndex;
         var original=editor.Canvas.State!;
         Require(selected>=0 && editor.InfluenceControls.IsEnabled,"Editable selection");
@@ -33,7 +75,7 @@ static class WorkspaceTrial
             editor.List.SelectedIndex=(selected+1)%3;
             Require(editor.List.SelectedIndex==selected && editor.Canvas.Selected==selected &&
                 editor.Radius.Text==text && !editor.Draw.IsEnabled && !editor.ResetAll.IsEnabled &&
-                !editor.VisibilityButton.IsEnabled && !editor.DeleteButton.IsEnabled && !editor.Guard.IsEnabled &&
+                !editor.UnbindButton.IsEnabled && !editor.Guard.IsEnabled &&
                 !editor.List.IsEnabled && !editor.Directions.IsEnabled && editor.InfluenceControls.IsEnabled &&
                 !editor.HostApply.IsEnabled && !editor.FullExport.IsEnabled && !editor.SaveSession.IsEnabled &&
                 !editor.HandleShortcut(Key.P,0) && !editor.BeginDrag(editor.Canvas.View.Screen(original.Features[selected].Path.Parts[0].A)),
@@ -54,19 +96,75 @@ static class WorkspaceTrial
             {
                 Click(view);
                 Arrange();
+                for (int i=0;i<original.Features.Length;i++)
+                {
+                    var feature=original.Features[i];
+                    var part=feature.Path.Parts[0];
+                    editor.UpdatePointer(editor.Canvas.View.Screen(part.At(.5)));
+                    Require(editor.Canvas.Hovered==i && Equals(((ListBoxItem)editor.List.Items[i]).Tag,"Hover"),
+                        "Canvas hover highlights matching curve row");
+                    Require(editor.Canvas.Cursor==(feature.Protected ? CanvasCursors.Locked : Cursors.SizeAll),
+                        "Only editable lines advertise dragging");
+                    editor.UpdatePointer(editor.Canvas.View.Screen(part.A));
+                    Require(editor.Canvas.Cursor==(feature.Protected ? CanvasCursors.Locked : CanvasCursors.MoveAnchor),
+                        "Endpoint movement cursor");
+                    if (feature.Protected)
+                    {
+                        editor.UpdatePointer(editor.Canvas.View.Screen(part.At(.5)),ModifierKeys.Control);
+                        Require(editor.Canvas.Cursor==CanvasCursors.Locked,"Ctrl cannot move a protected line");
+                    }
+                }
+                Require(editor.Canvas.Selected==selected && editor.Canvas.State==original,"Hover changed selection or geometry");
+                var arm=editor.Canvas.View.Screen(original.Features[selected].Path.Parts[0].B);
+                editor.UpdatePointer(arm);
+                Require(editor.Canvas.Cursor==CanvasCursors.MoveHandle,"Round handle movement cursor");
+                editor.UpdatePointer(arm,ModifierKeys.Control);
+                Require(editor.Canvas.Cursor==Cursors.SizeAll,"Ctrl movement cursor");
+                editor.UpdatePointer(null);
+                Require(editor.Canvas.Cursor==Cursors.Arrow && editor.Canvas.Hovered==-1,"Leave clears hover");
                 double before=editor.Canvas.ActualHeight;
                 editor.Status.Text="Write failed · "+new string('x',500)+".png";
                 Arrange();
                 Require(editor.Status.ToolTip as string==editor.Status.Text &&
                     editor.Canvas.ActualHeight==before,"Long status resized workspace or lost text");
                 Require(editor.List.ActualHeight>=96 && editor.Canvas.ActualWidth>200,"Lost list or canvas");
+                var curves=editor.CurvesPanel;
+                double bottom=editor.List.TranslatePoint(new(),curves).Y+editor.List.ActualHeight;
+                double radiusTop=editor.InfluenceControls.TranslatePoint(new(),curves).Y;
+                Require(curves.IsAncestorOf(editor.List) && curves.IsAncestorOf(editor.Radius) &&
+                    radiusTop>=bottom && radiusTop+editor.InfluenceControls.ActualHeight<=curves.ActualHeight &&
+                    editor.Radius.ActualWidth>60,"Selected radius below the curve list");
                 for (int i=0;i<3;i++)
                 {
                     var item=(ListBoxItem)editor.List.ItemContainerGenerator.ContainerFromIndex(i);
                     Require(item!=null && item.TranslatePoint(new(),editor.List).Y+item.ActualHeight<=editor.List.ActualHeight,
                         "Clipped curve row "+i);
+                    var bin=Bin(editor,i);
+                    double right=bin.TranslatePoint(new(),item!).X+bin.ActualWidth;
+                    Require(bin.Content is Canvas && bin.ToolTip!=null && right<=item!.ActualWidth &&
+                        right>=item.ActualWidth-12 && editor.Guard.Visibility==Visibility.Collapsed,
+                        "Bin at right edge of curve row "+i);
+                    HoverRow(item!,true);
+                    Require(editor.Canvas.Hovered==i && Equals(item!.Tag,"Hover") &&
+                        editor.List.SelectedIndex==selected && editor.Canvas.Selected==selected &&
+                        editor.Canvas.State==original,"Row hover locates curve without selection");
+                    HoverRow(item!,false);
+                    Require(editor.Canvas.Hovered==-1 && item!.Tag==null,"Row leave clears both highlights");
                 }
-                foreach (var b in new[]{editor.Discard,editor.Redo,editor.Baseline,
+                Require(views.All(b=>b.ActualWidth>=28 && b.ActualHeight>=28 &&
+                    b.TranslatePoint(new(),root).Y>=editor.Draw.TranslatePoint(new(),root).Y+editor.Draw.ActualHeight &&
+                    b.TranslatePoint(new(),root).Y+b.ActualHeight<=editor.FitButton.TranslatePoint(new(),root).Y),
+                    "View panel between Drawing and Zoom");
+                Require(zooms.All(b=>b.ActualWidth>=28 && b.ActualHeight>=28 &&
+                    b.TranslatePoint(new(),root).Y>=editor.Sources.TranslatePoint(new(),root).Y+editor.Sources.ActualHeight &&
+                    b.TranslatePoint(new(),root).Y+b.ActualHeight<=editor.Undo.TranslatePoint(new(),root).Y),
+                    "Zoom panel below View");
+                Require(edits.All(b=>b.ActualWidth>=28 && b.ActualHeight>=28 &&
+                    b.TranslatePoint(new(),root).Y>=editor.ZoomSelection.TranslatePoint(new(),root).Y+editor.ZoomSelection.ActualHeight &&
+                    b.TranslatePoint(new(),root).Y+b.ActualHeight<=(host ? editor.HostApply : editor.ResetAll).TranslatePoint(new(),root).Y),
+                    "Edit panel below Zoom");
+                Require(editor.CancelOperation.Visibility==Visibility.Collapsed,"No idle cancellation button");
+                foreach (var b in new[]{editor.Draw,editor.DrawProtection,editor.SelectTool,editor.Undo,editor.Redo,editor.Baseline,
                     host ? editor.HostApply : editor.FullExport,host ? editor.ReturnToHost : editor.ClosePhoto})
                 {
                     var p=b.TranslatePoint(new(),root);
@@ -86,7 +184,7 @@ static class WorkspaceTrial
             Require(!editor.Workspace.IsEnabled && editor.HelpPanel.Visibility==Visibility.Visible &&
                 editor.CloseHelp.ActualWidth>0,"Shortcut panel");
             var hints=editor.HelpRows.Items.Cast<object>().Select(item=>item.ToString()!).ToArray();
-            Require(hints.Any(h=>h.Contains("Ctrl+2")) && hints.Any(h=>h.Contains("Ctrl+H")) &&
+            Require(hints.Any(h=>h.Contains("Backspace")) && hints.Any(h=>h.Contains("Ctrl+2")) && hints.Any(h=>h.Contains("Ctrl+H")) &&
                 hints.Any(h=>h.Contains("Ctrl+O"))==!host && hints.Any(h=>h.Contains("Ctrl+S"))==!host,
                 "Shortcut scope");
             Require(!editor.HandleShortcut(Key.Delete,0) && editor.HandleShortcut(Key.Escape,0) &&
@@ -99,6 +197,25 @@ static class WorkspaceTrial
             Require(!editor.Canvas.Compare,"Compare survived focus loss");
             Console.WriteLine($"Layout host={host} {width} x {height} list={editor.List.ActualHeight:F1}");
         }
+        var image=editor.Canvas.Preview;
+        for (int i=0;i<original.Features.Length;i++)
+        {
+            var eye=Eye(editor,i);
+            Require(eye.ActualWidth>=24 && eye.ActualHeight>=24 && !eye.Focusable,"Eye click target");
+            Click(eye);
+            Require(!editor.Canvas.State!.Features[i].Visible && editor.Canvas.State.Map==original.Map &&
+                editor.Canvas.Preview==image && editor.List.SelectedIndex==selected && editor.Canvas.Selected==selected &&
+                Equals(eye.ToolTip,"Show curve"),"Hide by row without changing selection or correction");
+            Click(eye);
+            Require(editor.Canvas.State.Features[i].Visible && editor.Canvas.Selected==selected &&
+                eye.ToolTip.ToString()!.StartsWith("Hide curve"),"Show by row");
+        }
+    }
+
+    private static void HoverRow(ListBoxItem item,bool enter)
+    {
+        item.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice,Environment.TickCount)
+            { RoutedEvent=enter ? Mouse.MouseEnterEvent : Mouse.MouseLeaveEvent });
     }
 
     private static async Task LimitsAndFormats(string directory,Photo photo)
@@ -160,6 +277,7 @@ static class WorkspaceTrial
         var w=new Editor();
         w.SetPhoto(new Session(photo),PhotoFile.Bitmap(photo,photo.Original),"photo.png");
         Require(!w.HasUnsavedWork && w.FullExport.IsEnabled,"New photo");
+        Click(w.Draw);
         w.AddAnchor(new(55,90));
         Require(w.HandleShortcut(Key.Space,0) && w.PanGesture(MouseButton.Left),"Pan while drawing");
         w.BeginPan(new(40,40),MouseButton.Left);
@@ -171,6 +289,8 @@ static class WorkspaceTrial
         Require(w.HandleShortcut(Key.Z,ModifierKeys.Control) && w.MethodPicker.SelectedIndex==0 &&
             w.Canvas.First!=null,"Sampling undo kept first anchor");
         Require(w.HandleShortcut(Key.Y,ModifierKeys.Control) && w.MethodPicker.SelectedIndex==2,"Draft sampling redo");
+        Require(w.HandleShortcut(Key.Back,0) && w.Canvas.First==null && w.MethodPicker.SelectedIndex==2 &&
+            w.HandleShortcut(Key.Z,ModifierKeys.Control) && w.Canvas.First!=null,"Undo point removal keeps sampling");
         Require(w.HandleShortcut(Key.Escape,0) && w.Canvas.First==null && w.MethodPicker.SelectedIndex==2 &&
             w.HandleShortcut(Key.Z,ModifierKeys.Control) && w.MethodPicker.SelectedIndex==0 &&
             w.Canvas.First==null,"Cancel draft retains independent sampling history");
@@ -193,27 +313,93 @@ static class WorkspaceTrial
         Require(!await Decide(w.LeaveSave,()=>w.SaveSessionFile(path)) && w.HasUnsavedWork,"Failed save");
         Require(!await Decide(w.LeaveSave,()=>{
             var task=w.SaveSessionFile(path,true);
-            Click(w.Discard);
+            Click(w.CancelOperation);
             return task;
         }) && w.HasUnsavedWork && File.ReadAllBytes(path).SequenceEqual(prior),"Cancelled save");
-        Click(w.Finish);
-        Click(w.BindButton);
+        Require(w.HandleShortcut(Key.Enter,0),"Finish draft with Enter");
         await w.Pending;
         Require(w.HasUnsavedWork && w.Canvas.State!.Features.Length==1,"Bound edit");
         foreach (int y in new[]{220,370})
         {
-            Click(w.Draw);
+            Click(y==220 ? w.DrawProtection : w.Draw);
             w.AddAnchor(new(55,y));
             w.AddAnchor(new(585,y));
-            Click(w.Finish);
-            Click(y==220 ? w.Guard : w.BindButton);
+            Require(w.HandleShortcut(Key.Enter,0),"Finish draft with Enter");
             await w.Pending;
         }
         Layout(w,false);
+        w.List.SelectedIndex=-1;
+        Require(!w.InfluenceControls.IsEnabled && !w.Radius.IsEnabled && !w.SetRadius.IsEnabled &&
+            !w.FullRadius.IsEnabled && w.Radius.Text=="","No radius without a selection");
+        w.List.SelectedIndex=1;
+        Require(!w.InfluenceControls.IsEnabled && w.Radius.Text=="","Protected radius unavailable");
+        w.List.SelectedIndex=2;
+        Require(w.InfluenceControls.IsEnabled && w.Radius.Text=="Full","Restore selected radius");
+        var lockedFrame=w.Canvas.State!;
+        var lockButton=CurveLock(w,1);
+        Require(!lockButton.Focusable && lockButton.ActualWidth>=24 && lockButton.ActualHeight>=24,"Lock target");
+        Click(Eye(w,1));
+        Click(lockButton);
+        await w.Pending;
+        Require(w.Canvas.State!.Features[1] is { Visible:false,Protected:false } &&
+            w.Canvas.State.Map==lockedFrame.Map && w.Canvas.Selected==2 && w.List.SelectedIndex==2 &&
+            lockButton.ToolTip.ToString()!.StartsWith("Lock"),"Unlock hidden curve without changing selection");
+        Click(w.Undo);
+        await w.Pending;
+        Require(w.Canvas.State!.Features[1] is { Visible:false,Protected:true } && w.Canvas.Selected==2,"Undo unlock");
+        Click(w.Redo);
+        await w.Pending;
+        Click(CurveLock(w,1));
+        await w.Pending;
+        Require(w.Canvas.State!.Features[1] is { Visible:false,Protected:true } &&
+            CurveLock(w,1).ToolTip.ToString()!.StartsWith("Unlock"),"Relock after redo");
+        Click(Eye(w,1));
+        // At 5% zoom the two endpoints share the selected anchor's hit area.
+        w.ZoomTo(new(0,0),.05);
+        var lockedPoint=w.Canvas.View.Screen(new(55,220));
+        w.List.SelectedIndex=0;
+        w.UpdatePointer(lockedPoint);
+        Require(w.Canvas.Cursor==CanvasCursors.MoveAnchor,"Selected editable anchor takes priority");
+        w.List.SelectedIndex=1;
+        w.UpdatePointer(lockedPoint);
+        Require(w.Canvas.Cursor==CanvasCursors.Locked && !w.BeginDrag(lockedPoint),"Selected protection stays locked");
+        w.List.SelectedIndex=2;
+        Click(w.FitButton);
         Require(await w.SaveSessionFile(path,true) && !w.HasUnsavedWork,"Saved correction");
-        Click(w.VisibilityButton);
+        var previous=w.Canvas.State!;
+        var name=EditName(w,2);
+        name.Text="Discard";
+        Require(!w.HandleShortcut(Key.Delete,0) && !w.HandleShortcut(Key.P,0) &&
+            w.HandleShortcut(Key.Escape,0) && !w.HasUnsavedWork && w.Canvas.State==previous,"Cancel rename");
+        name=EditName(w,2);
+        name.Text="  Horizon  ";
+        Require(w.HandleShortcut(Key.Enter,0) && w.Canvas.State!.Features[2].Name=="Horizon" &&
+            w.Canvas.State.Map==previous.Map && w.HasUnsavedWork,"Commit trimmed curve name");
+        Click(w.Undo);
+        await w.Pending;
+        Require(!w.HasUnsavedWork && w.Canvas.State!.Features[2].Name==null,"Undo rename");
+        Click(w.Redo);
+        await w.Pending;
+        Require(EditName(w,2).Text=="Horizon","Redo rename");
+        w.HandleShortcut(Key.Escape,0);
+        Click(w.UnbindButton);
+        await w.Pending;
+        Click(w.BindButton);
+        await w.Pending;
+        Require(w.Canvas.State!.Features[2].Name=="Horizon","Rebind named curve");
+        EditName(w,2).Text="  ";
+        Require(w.HandleShortcut(Key.Enter,0) && w.Canvas.State.Features[2].Name==null,"Restore automatic label");
+        Click(w.Undo);
+        await w.Pending;
+        for (int i=0;i<3;i++) { Click(w.Undo); await w.Pending; }
+        Require(!w.HasUnsavedWork,"Undo rebind and rename");
+        Click(Eye(w,2));
         await w.Pending;
         Require(w.HasUnsavedWork,"Hidden curve");
+        var hidden=(ListBoxItem)w.List.Items[2];
+        HoverRow(hidden,true);
+        Require(w.Canvas.Hovered==-1,"Hover cannot reveal hidden curves");
+        HoverRow(hidden,false);
         Click(w.Undo);
         await w.Pending;
         Require(!w.HasUnsavedWork && await w.MayLeave(),"Undo back to save");
@@ -222,7 +408,7 @@ static class WorkspaceTrial
         Require(w.HasUnsavedWork,"Redo after save");
         w.SavePreview(PathFor("quick.png"));
         var exporting=w.SaveFull(PathFor("full.png"));
-        Require((string)w.Discard.Content=="Cancel export","Export cancellation label");
+        Require(w.CancelOperation.Visibility==Visibility.Visible && (string)w.CancelOperation.Content=="Cancel export","Export cancellation label");
         await exporting;
         Require(w.HasUnsavedWork && File.Exists(PathFor("full.png")),"Export must not mark a session saved");
         await w.OpenSessionFile(path,_=>null);

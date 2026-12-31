@@ -3,7 +3,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import tempfile
+from trial_workspace import trial_folder
 
 import numpy as np
 from PIL import Image
@@ -82,7 +82,7 @@ def verify_mesh(path, center, dense):
 
 def main():
     Path("build").mkdir(exist_ok=True)
-    folder = Path(tempfile.mkdtemp(dir="build", prefix="continuous-"))
+    folder = trial_folder("continuous-")
     print(folder, flush=True)
     env = dict(os.environ, DOTNET_TieredCompilation="0")
     command = ["dotnet", DLL, "continuous"]

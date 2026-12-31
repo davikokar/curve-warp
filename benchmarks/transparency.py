@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import struct
 import subprocess
-import tempfile
+from trial_workspace import trial_folder
 import zlib
 
 import cv2
@@ -13,7 +13,7 @@ from skimage import data_dir
 import tifffile as tif
 from interpolation_reference import check_samples
 
-folder = Path(tempfile.mkdtemp(prefix="alpha-", dir="build"))
+folder = trial_folder("alpha-")
 dll = Path("managed/EditorTests/bin") / os.getenv("CURVE_WARP_OUTPUT", "") / "Release/net10.0-windows/CurveWarp.EditorTests.dll"
 print(folder, flush=True)
 icc = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()

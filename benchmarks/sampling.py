@@ -4,7 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import tempfile
+from trial_workspace import trial_folder
 import zipfile
 
 import numpy as np
@@ -13,7 +13,7 @@ from skimage import data_dir
 
 runner = (Path("managed/EditorTests/bin") / os.getenv("CURVE_WARP_OUTPUT", "") /
           "Release/net10.0-windows/CurveWarp.EditorTests.dll")
-root = Path(tempfile.mkdtemp(prefix="sampling-", dir="build"))
+root = trial_folder("sampling-")
 print(root, flush=True)
 profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
 with Image.open(Path(data_dir) / "astronaut.png") as image:

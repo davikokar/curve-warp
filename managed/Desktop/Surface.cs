@@ -14,7 +14,7 @@ public sealed class Surface : FrameworkElement
     internal volatile DisplayTransform? Colors;
     internal InspectionFrame? Detail;
     internal bool ShowBaseline;
-    internal int Selected=-1;
+    internal int Selected=-1,Hovered=-1;
     internal bool Compare,Hidden,Invalid,ShowSources;
     internal bool ShowGrid;
     internal P[]? References;
@@ -65,10 +65,17 @@ public sealed class Surface : FrameworkElement
     }
     internal Trace? Draft;
     internal P? First;
+    internal (P Start,P End)? Guide;
     internal Point Screen(P p)
     {
         var q=View.Screen(p);
         return new(q.X,q.Y);
+    }
+
+    internal Rect AnchorBounds(P pos)
+    {
+        var q=Screen(pos);
+        return new Rect(q.X-4.5,q.Y-4.5,9,9);
     }
 
     private StreamGeometry Segment(CurveWarp.Geometry.Cubic c)
@@ -82,8 +89,22 @@ public sealed class Surface : FrameworkElement
 
     internal bool HitsStroke(Trace trace,P screen)
     {
-        var pen=new Pen(Brushes.Black,12);
-        return trace.Parts.Any(c=>Segment(c).StrokeContains(pen,new Point(screen.X,screen.Y)));
+        // Hover runs on every pointer move. Skip WPF geometry for cubics whose
+        // control bounds cannot reach the six-DIP hit area.
+        const double radius=6;
+        var p=View.Image(screen);
+        double margin=radius/View.Scale;
+        double left=p.X-margin,right=p.X+margin,top=p.Y-margin,bottom=p.Y+margin;
+        foreach (var c in trace.Parts)
+        {
+            if (c.A.X<left && c.B.X<left && c.C.X<left && c.D.X<left ||
+                c.A.X>right && c.B.X>right && c.C.X>right && c.D.X>right ||
+                c.A.Y<top && c.B.Y<top && c.C.Y<top && c.D.Y<top ||
+                c.A.Y>bottom && c.B.Y>bottom && c.C.Y>bottom && c.D.Y>bottom) continue;
+            if (Segment(c).StrokeContains(new Pen(Brushes.Black,2*radius),new Point(screen.X,screen.Y)))
+                return true;
+        }
+        return false;
     }
 
     protected override void OnRender(DrawingContext dc)
@@ -112,13 +133,16 @@ public sealed class Surface : FrameworkElement
         if (Hidden || Compare) return;
         if (ShowGrid) DrawGrid(dc);
         var outline=new Pen(Brushes.Black,3.5);
-        void Path(Trace trace,Brush brush,bool selected)
+        void Path(Trace trace,Brush brush,bool selected,bool hovered=false)
         {
-            var line=new Pen(brush,1.7);
+            var line=new Pen(brush,hovered ? 2.5 : 1.7);
+            var edge=hovered ? new Pen(Brushes.Black,7.5) : outline;
+            var highlight=hovered ? new Pen(Brushes.White,5.5) : null;
             foreach (var c in trace.Parts)
             {
                 var shape=Segment(c);
-                dc.DrawGeometry(null,outline,shape);
+                dc.DrawGeometry(null,edge,shape);
+                if (highlight!=null) dc.DrawGeometry(null,highlight,shape);
                 dc.DrawGeometry(null,line,shape);
             }
             if (!selected) return;
@@ -134,8 +158,7 @@ public sealed class Surface : FrameworkElement
         }
         void Anchor(P pos,Brush brush)
         {
-            var q=Screen(pos);
-            dc.DrawRectangle(brush,new Pen(Brushes.Black,1.5),new Rect(q.X-4.5,q.Y-4.5,9,9));
+            dc.DrawRectangle(brush,new Pen(Brushes.Black,1.5),AnchorBounds(pos));
         }
         for (int i=0;i<State.Features.Length;i++)
         {
@@ -153,7 +176,14 @@ public sealed class Surface : FrameworkElement
             }
             if (i==Selected && Draft!=null) continue;
             Path(feature.Path,feature.Protected?Brushes.SpringGreen:i==Selected?Brushes.Gold:Brushes.DeepSkyBlue,
-                i==Selected && !feature.Protected && References==null);
+                i==Selected && !feature.Protected && References==null,i==Hovered);
+        }
+        if (Guide is { } guide)
+        {
+            var a=Screen(guide.Start);
+            var b=Screen(guide.End);
+            dc.DrawLine(new Pen(Brushes.Black,3),a,b);
+            dc.DrawLine(new Pen(Brushes.Cyan,1.7){DashStyle=DashStyles.Dash},a,b);
         }
         if (Draft!=null) Path(Draft,Invalid?Brushes.OrangeRed:Selected<0?Brushes.Cyan:Brushes.Gold,true);
         else if (First is P start) Anchor(start,Brushes.Cyan);

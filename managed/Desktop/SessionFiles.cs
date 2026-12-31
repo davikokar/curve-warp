@@ -72,7 +72,8 @@ public partial class Editor
         Action<string>? onFailure=null,bool keepInspection=false,string cancelLabel="Cancel")
     {
         using var stop=new CancellationTokenSource();
-        Discard.Content=cancelLabel;
+        CancelOperation.Content=cancelLabel;
+        CancelOperation.Visibility=Visibility.Visible;
         sessionWork=stop;
         retainInspection=keepInspection;
         loading=true;
@@ -87,7 +88,7 @@ public partial class Editor
         }
         finally
         {
-            Discard.Content="Cancel edit";
+            CancelOperation.Visibility=Visibility.Collapsed;
             sessionWork=null;
             retainInspection=false;
             loading=false;
@@ -99,8 +100,9 @@ public partial class Editor
     internal Task<bool> SaveSessionFile(string path,bool replace=false)
     {
         if (!SaveSession.IsEnabled || RadiusPending) throw new InvalidOperationException("Finish the edit before saving.");
-        var document=new SessionDocument(State!,Canvas.Selected,Canvas.Draft,Canvas.First,drawing,
-            Canvas.ShowGrid,Canvas.ShowSources,Canvas.Hidden,Method,AntiAlias.IsChecked==true);
+        // Extensions can contain refined cubics. Reopen them as editable finished traces.
+        var document=new SessionDocument(State!,Canvas.Selected,Canvas.Draft,Canvas.First,DrawingNew,
+            Canvas.ShowGrid,Canvas.ShowSources,Canvas.Hidden,Method,AntiAlias.IsChecked==true,Canvas.Draft==null ? null : draftName);
         var snapshot=CurrentEdit();
         string sourceName=photoName;
         return RunSessionWork(Work.Save,"Saving and verifying the correction…",async token=>
@@ -144,12 +146,15 @@ public partial class Editor
             drawing=saved.Drawing;
             Canvas.First=saved.First;
             Canvas.Draft=saved.Draft;
+            draftName=saved.DraftName;
             Canvas.ShowGrid=saved.Grid;
             Canvas.ShowSources=saved.Sources;
             Canvas.Hidden=saved.Hidden;
             DisplayFeatures(new(saved.State,result.preview),saved.Selected);
             savedEdit=CurrentEdit();
             Title="Curve Warp · "+Path.GetFileName(path);
+            if (saved.Drawing && !file.UsesLegacyDefaults)
+                return "Trace reopened in Draw line. Choose Draw protection before finishing to lock it instead.";
             return file.UsesLegacyDefaults
                 ? "Version 1 did not record sampling settings. Using bicubic (Catmull–Rom) with anti-aliasing on."
                 : "Session reopened. Preview verified and sampling settings restored.";

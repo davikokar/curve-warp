@@ -2,14 +2,14 @@
 import os
 from pathlib import Path
 import subprocess
-import tempfile
+from trial_workspace import trial_folder
 
 import numpy as np
 from PIL import Image
 from skimage import data_dir
 from photo_trial import report
 
-folder = Path(tempfile.mkdtemp(prefix="anti-alias-", dir="build"))
+folder = trial_folder("anti-alias-")
 print(folder, flush=True)
 y, x = np.indices((512, 512))
 stripes = np.rint(128 + 100*np.sin(2*np.pi*np.stack(

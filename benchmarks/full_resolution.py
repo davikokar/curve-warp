@@ -1,7 +1,7 @@
 """Independent RGB8 interpolation comparisons and isolated full-size export timings."""
 import os
 import subprocess
-import tempfile
+from trial_workspace import trial_folder
 from pathlib import Path
 
 import numpy as np
@@ -9,7 +9,7 @@ from PIL import Image, ImageCms
 from skimage import data_dir
 from interpolation_reference import check_samples
 
-folder = Path(tempfile.mkdtemp(prefix="full-", dir="build"))
+folder = trial_folder("full-")
 print(folder, flush=True)
 photo = Image.open(Path(data_dir) / "astronaut.png").convert("RGB")
 

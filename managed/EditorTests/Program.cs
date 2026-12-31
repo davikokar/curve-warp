@@ -443,11 +443,25 @@ static class Program
         var guard=bound.Protect(0);
         Check(guard.Features[0].Protected && guard.Map==bound.Map && guard.Pixels.SequenceEqual(bound.Pixels),
             "convert without jump");
+        var unlocked=guard.Unlock(0);
+        Check(unlocked.Map==bound.Map && unlocked.Source(0,0,.5)==bound.Source(0,0,.5) &&
+            unlocked.Reset(0).Map.Identity,"unlock preserves original binding and reset");
+        unlocked.ValidateFinal();
         var guarded=guard.Bind(lower).Edit(1,lower.Transform(p=>p+new Point(0,-3)));
         Check((guarded.Map.Forward(guard.Source(0,0,.5))-lifted.Parts[0].At(.5)).Length<1e-7,
             "converted protection held");
         Check(guarded.Delete(1).Map.Identity==false,"late protection survives moving curve removal");
+        var unlockedLater=guarded.Unlock(0);
+        Check(unlockedLater.Map==guarded.Map && unlockedLater.Pixels.SequenceEqual(guarded.Pixels),
+            "unlock after another target moved");
+        unlockedLater.ValidateFinal();
         var early=start.Bind(lower,true).Bind(line).Edit(1,lifted);
+        var editable=early.Unlock(0);
+        Check(editable.Map==early.Map && editable.Features[1]==early.Features[1],"unlock initial protection in place");
+        var movedGuard=editable.Edit(0,lower.Transform(p=>p+new Point(0,2)));
+        movedGuard.ValidateFinal();
+        Check((movedGuard.Map.Forward(editable.Source(0,0,.5))-new Point(310,332)).Length<.1,
+            "formerly pinned curve moves after unlock");
         var released=early.Delete(0);
         Check((released.Map.Forward(lower.Parts[0].At(.5))-lower.Parts[0].At(.5)).Length>.01,
             "early protection released");
@@ -510,6 +524,20 @@ static class Program
         var again=SessionFile.Open(path).Restore(photo);
         Check(again.Selected==1 && again.State.Features[0].Protected &&
             again.State.Pixels.SequenceEqual(converted.Pixels),"replace with conversion and reset");
+        var unlockPath=Path.Combine(directory,"unlocked.curvewarp");
+        var unlocked=again.State.Unlock(0);
+        SessionFile.Save(unlockPath,"photo.jpg",new(unlocked,1));
+        var replay=SessionFile.Open(unlockPath).Restore(photo).State;
+        Check(!replay.Features[0].Protected && replay.Features[0].Radius==170 &&
+            EditHistory.Same(replay.Features[0].Path,result.Features[0].Path) &&
+            replay.Pixels.SequenceEqual(converted.Pixels),"unlock replay preserves influence and inserted anchors");
+        var named=unlocked.Rename(0,"Façade").Protect(0).Rename(0,"Façade 北").Unlock(0);
+        var namedPath=Path.Combine(directory,"names.curvewarp");
+        var draftPath=named.Features[1].Path;
+        SessionFile.Save(namedPath,"photo.jpg",new(named,Draft:draftPath,First:draftPath.Parts[0].A,DraftName:"Draft"));
+        var names=SessionFile.Open(namedPath).Restore(photo);
+        Check(names.State.Features[0].Name=="Façade 北" && names.State.Features[1].Name==null &&
+            names.DraftName=="Draft" && names.State.Pixels.SequenceEqual(unlocked.Pixels),"named session replay");
         var previous=File.ReadAllBytes(path);
         void Invalid(Action action,string label)
         {
@@ -721,6 +749,11 @@ static class Program
         panel.Arrange(new(0,0,1100,720));
         var original=PhotoFile.Bitmap(photo,photo.Original);
         window.SetPhoto(new(photo),original,name);
+        Check(window.Canvas.Cursor==Cursors.Arrow && window.Draw.IsEnabled && window.DrawProtection.IsEnabled,
+            "new photo starts in Select");
+        Check(!window.ZoomSelection.IsEnabled && !window.ViewShortcut(Key.D2,Mod.Control) &&
+            window.FitButton.IsEnabled && window.ActualButton.IsEnabled,"photo without curve zoom");
+        Press(window.Draw);
         Check(window.ViewShortcut(Key.D1,Mod.Control),"Ctrl+1");
         Point blank=new(200,200);
         var startView=window.Canvas.View;
@@ -728,8 +761,9 @@ static class Program
             "zoom preserves drawing");
         var click=startView.Image(blank);
         window.AddAnchor(click);
+        Check(!window.ZoomSelection.IsEnabled,"one anchor cannot be framed as a curve");
         window.BeginPan(blank,MouseButton.Right);
-        Check(window.Canvas.Cursor==PanCursor.OpenHand && PanCursor.OpenHand!=Cursors.Hand,"open palm on press");
+        Check(window.Canvas.Cursor==CanvasCursors.OpenHand && CanvasCursors.OpenHand!=Cursors.Hand,"open palm on press");
         var end=blank+new Point(40,20);
         window.FinishPan(end,MouseButton.Right);
         Check(window.Canvas.View!=startView &&
@@ -762,26 +796,100 @@ static class Program
         }
         void BindBow()
         {
+            Press(window.Draw);
             window.AddAnchor(new(145.5,350.1));
             window.AddAnchor(new(1377.3,364.2));
-            Press(window.Finish);
+            Press(window.SelectTool);
             window.Canvas.Draft=window.Canvas.Draft!.Move(new(0,1),new(0,-35)).Move(new(0,2),new(0,-35));
             Press(window.BindButton);
+        }
+        void PressKey(Key key)
+        {
+            Check(window.HandleShortcut(key,0),"Handle "+key);
+            Drain();
         }
         void Shortcut(Key key)
         {
             Check(window.HistoryKey(key),"Ctrl+"+key);
             Drain();
         }
+        Press(window.Draw);
+        using var inputSource=new System.Windows.Interop.HwndSource(
+            new System.Windows.Interop.HwndSourceParameters("Curve Warp input test"){WindowStyle=0});
+        window.DrawClick(new(150,350),1,Mod.Shift);
+        window.UpdatePointer(window.Canvas.View.Screen(new(150,350)));
+        window.DrawClick(new(150,350),1);
+        Check(window.Canvas.First==new Point(150,350) && window.Canvas.Draft==null &&
+            window.Canvas.Cursor==Cursors.Cross,"clicking a lone point keeps drawing");
+        window.DrawClick(new(151,350),2);
+        var hover=window.Canvas.View.Screen(new(900,400));
+        window.UpdatePointer(hover);
+        Check(window.Canvas.Guide is { } guide && guide.Start==new Point(150,350) &&
+            (guide.End-new Point(900,400)).Length<1e-6 && window.Canvas.Draft==null &&
+            !window.CanFinish,"first double-click and provisional segment");
+        window.UpdatePointer(window.Canvas.View.Screen(new(-10,400)));
+        Check(window.Canvas.Guide==null,"no guide outside photo");
+        void CheckSnap(Point pointer,Point expected)
+        {
+            var screen=window.Canvas.View.Screen(pointer);
+            window.UpdatePointer(screen,Mod.Shift);
+            Check(window.Canvas.Guide is { } snapped && (snapped.End-expected).Length<1e-6,
+                "Shift guide "+expected);
+            window.UpdatePointer(screen);
+            Check(window.Canvas.Guide is { } free && (free.End-pointer).Length<1e-6,"release Shift");
+            window.DrawClick(pointer,1,Mod.Shift);
+            Check(window.Canvas.Draft!.Parts[^1].D==expected,"Shift click "+expected);
+            Check(window.HandleShortcut(Key.Back,Mod.Shift) && window.Canvas.Draft==null,"remove while snapping");
+        }
+        foreach (int sign in new[]{-1,1})
+        {
+            CheckSnap(new(150+100*sign,390),new(150+100*sign,350));
+            CheckSnap(new(110,350+100*sign),new(150,350+100*sign));
+            CheckSnap(new(150+100*sign,392),new(150+71*sign,421));
+            CheckSnap(new(150+100*sign,308),new(150+71*sign,279));
+        }
+        CheckSnap(new(10,110),new(0,200));
+        window.DrawClick(new(1350,350),1);
+        var endpointScreen=window.Canvas.View.Screen(new(1350,350));
+        window.UpdatePointer(endpointScreen);
+        Check(window.Canvas.Cursor==CanvasCursors.Finish && window.Canvas.Guide==null,"finish cursor");
+        window.UpdatePointer(null);
+        Check(window.Canvas.Cursor==Cursors.Cross,"leave resets finish cursor");
+        window.UpdatePointer(hover);
+        Check(window.Canvas.Guide?.Start==new Point(1350,350),"guide follows last anchor");
+        window.DrawClick(new(900,400),1);
+        window.UpdatePointer(hover);
+        RoutedKey(Key.Back,true,window.Canvas);
+        window.UpdatePointer(hover);
+        Check(window.Canvas.Guide?.Start==new Point(1350,350) && window.Canvas.Cursor==Cursors.Cross &&
+            window.Canvas.Draft!.Parts.Length==1,"canvas Backspace removes point and resumes guide");
+        RoutedKey(Key.Back,true,window.Canvas);
+        Check(window.Canvas.Draft==null &&
+            window.Canvas.First==new Point(150,350) && !window.CanFinish,"backspace to first anchor");
+        Check(window.HandleShortcut(Key.Back,0,true) && window.Canvas.First!=null,"ignore held backspace");
+        Check(window.HandleShortcut(Key.Back,0) && window.Canvas.First==null &&
+            !window.Draw.IsEnabled,"backspace leaves draw active");
         window.AddAnchor(new(150,350));
         window.AddAnchor(new(1350,350));
         Shortcut(Key.Z);
-        Check(!window.Finish.IsEnabled && window.Canvas.First!=null,"undo anchor");
+        Check(!window.CanFinish && window.Canvas.First!=null,"undo anchor");
         Shortcut(Key.Y);
-        Press(window.Finish);
+        window.DrawClick(new(1351,351),2);
+        Drain();
+        Check(window.Canvas.State!.Features.Single().Path.Parts.Length==1 &&
+            window.Canvas.Cursor==Cursors.Arrow && window.Canvas.Preview==original,"automatic identity bind");
+        Press(window.Undo);
+        Check(window.BindButton.IsEnabled && window.Canvas.Guide==null &&
+            window.Canvas.Draft!.Parts.Length==1 && window.Canvas.Draft.Parts[0].D==new Point(1350,350),
+            "double-click finishes without a stray segment");
         var trace=window.Canvas.Draft!;
         var handlePoint=window.Canvas.View.Screen(trace.Parts[0].B);
+        window.UpdatePointer(handlePoint);
+        Check(window.Canvas.Cursor==CanvasCursors.MoveHandle,"unbound handle cursor");
+        window.UpdatePointer(handlePoint,Mod.Control);
+        Check(window.Canvas.Cursor==Cursors.SizeAll,"Ctrl moves whole draft");
         Check(window.BeginDrag(handlePoint),"unbound handle");
+        Check(window.Canvas.Cursor==CanvasCursors.MoveHandle,"keep handle cursor while dragging");
         for (int i=1;i<=100;i++) window.UpdateDrag(handlePoint+new Point(0,i*.1),0);
         window.EndDrag();
         var refined=window.Canvas.Draft;
@@ -794,7 +902,7 @@ static class Program
         Shortcut(Key.Y);
         Check(window.Canvas.Draft==refined,"redo unbound drag");
         window.Guard.RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
-        Press(window.Discard);
+        PressKey(Key.Escape);
         Check(window.Canvas.Draft==refined && window.Guard.IsEnabled && window.List.Items.Count==0,
             "cancel pending protection");
         Press(window.Guard);
@@ -806,7 +914,7 @@ static class Program
         Check(!window.Undo.IsEnabled && window.Canvas.First==null && window.Canvas.Draft==null,"undo creation");
         Press(window.Draw);
         window.AddAnchor(new(100,200));
-        Press(window.Discard);
+        PressKey(Key.Escape);
         Check(window.Redo.IsEnabled,"cancel drawing preserves redo");
         window.SetPhoto(new(photo),original,name);
         Check(!window.Undo.IsEnabled && !window.Redo.IsEnabled,"new photo clears history");
@@ -846,7 +954,7 @@ static class Program
         Shortcut(Key.Z);
         Check(window.Canvas.State==accepted && window.Redo.IsEnabled,"undo in-flight edit");
         window.Request(latest);
-        Press(window.Discard);
+        PressKey(Key.Escape);
         Check(window.Canvas.State==accepted,"cancel pending command");
         window.Request(target.Transform(p=>p+new Point(0,1000)));
         var invalid=window.Pending;
@@ -855,7 +963,7 @@ static class Program
         Dispatcher.PushFrame(wait);
         invalid.GetAwaiter().GetResult();
         Check(window.Canvas.Invalid && window.Canvas.State==accepted,"invalid draft retains preview");
-        Press(window.Discard);
+        PressKey(Key.Escape);
         panel.UpdateLayout();
         var bitmap=new RenderTargetBitmap(1100,720,96,96,System.Windows.Media.PixelFormats.Pbgra32);
         bitmap.Render(panel);
@@ -872,16 +980,18 @@ static class Program
         var middle=window.Canvas.View.Screen(curve.At(.5));
         var shift=new Point(0,4)*window.Canvas.View.Scale;
         Press(window.Overlays);
-        Check(window.Canvas.Hidden && Equals(window.Overlays.Content,"Overlays off") &&
+        window.UpdatePointer(middle);
+        Check(window.Canvas.Cursor==Cursors.Arrow,"no drag cursor on hidden stroke");
+        Check(window.Canvas.Hidden && !window.ZoomSelection.IsEnabled && window.Overlays.Tag==null &&
               !window.BeginDrag(middle),"hidden curve");
         Press(window.Overlays);
-        Check(!window.Canvas.Hidden && Equals(window.Overlays.Content,"Overlays on"),"visible curve");
+        Check(!window.Canvas.Hidden && Equals(window.Overlays.Tag,"ActiveTool"),"visible curve");
         Check(!window.BeginDrag(middle+new Point(0,15)) && window.BeginDrag(middle),"stroke hit");
         window.UpdateDrag(middle+shift,0);
         window.UpdateDrag(middle+shift*2,0);
         Drain();
         Check(!window.Canvas.State!.Pixels.SequenceEqual(bound.Pixels),"photo during drag");
-        Press(window.Discard);
+        PressKey(Key.Escape);
         Check(window.Canvas.State==bound && window.Canvas.Preview==original,"cancel drag");
         Check(window.BeginDrag(middle),"restart drag");
         window.UpdateDrag(middle+shift,0);
@@ -899,9 +1009,9 @@ static class Program
             window.OriginalButton.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(
                 System.Windows.Input.Mouse.PrimaryDevice,0,System.Windows.Input.MouseButton.Left){RoutedEvent=evt});
         Compare(Button.PreviewMouseLeftButtonDownEvent);
-        Check(window.Canvas.Compare && Equals(window.OriginalButton.Content,"Showing original"),"hold original");
+        Check(window.Canvas.Compare && Equals(window.OriginalButton.Tag,"ActiveTool"),"hold original");
         Compare(Button.PreviewMouseLeftButtonUpEvent);
-        Check(!window.Canvas.Compare && window.Canvas.State==moved,"release original");
+        Check(!window.Canvas.Compare && window.OriginalButton.Tag==null && window.Canvas.State==moved,"release original");
         Press(window.Undo);
         Check(window.Canvas.State==bound && window.Canvas.Preview==original,"undo whole drag");
         var endpointArm=window.Canvas.View.Screen(curve.B);
@@ -915,10 +1025,11 @@ static class Program
         // Off-grid joins on a long photograph. An independent tangent edit
         // previously failed the continuous check even at a few original pixels.
         window.SetPhoto(new(photo),original,name);
+        Press(window.Draw);
         double scale=photo.Width/6000.0;
         for (int i=0;i<=3;i++)
             window.AddAnchor(new Point(650+1500*i,1710+i*114)*scale);
-        Press(window.Finish);
+        Press(window.SelectTool);
         var speculative=window.PendingPreparation!;
         Press(window.BindButton);
         Check(window.PendingPreparation==speculative,"reuse preparation through bind");
@@ -928,7 +1039,7 @@ static class Program
         Check(window.BeginDrag(arm),"grab independent handle");
         window.UpdateDrag(arm+shift,System.Windows.Input.ModifierKeys.Alt);
         Check(window.Canvas.Draft!.Parts[0]==source.Parts[0],"Alt leaves opposite arm alone");
-        Press(window.Discard);
+        PressKey(Key.Escape);
         Check(window.PendingPreparation==speculative,"cancel drag keeps preparation");
         foreach (var handle in new[]{source.Parts[1].B,source.Parts[0].C})
         {
@@ -1114,9 +1225,7 @@ static class Program
         CheckScreen(originalPixels);
         Compare(Button.PreviewMouseLeftButtonUpEvent);
         Check(window.Canvas.Detail==firstDetail,"instant full comparison");
-        using var inputSource=new System.Windows.Interop.HwndSource(
-            new System.Windows.Interop.HwndSourceParameters("Curve Warp input test"){WindowStyle=0});
-        void RoutedKey(Key key,bool down)
+        void RoutedKey(Key key,bool down,System.Windows.UIElement? target=null)
         {
             var e=new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
                 inputSource,Environment.TickCount,key)
@@ -1124,7 +1233,7 @@ static class Program
                 RoutedEvent=down ? System.Windows.Input.Keyboard.PreviewKeyDownEvent :
                     System.Windows.Input.Keyboard.PreviewKeyUpEvent
             };
-            window.Radius.RaiseEvent(e);
+            (target ?? window.Radius).RaiseEvent(e);
             Check(e.Handled,"routed shortcut "+key);
         }
         RoutedKey(Key.O,true);
@@ -1138,10 +1247,10 @@ static class Program
         Check(window.Canvas.Cursor==Cursors.Arrow && !window.PanGesture(MouseButton.Left) &&
             window.PanGesture(MouseButton.Right),"explicit pan gestures only");
         RoutedKey(Key.Space,true);
-        Check(window.Canvas.Cursor==PanCursor.OpenHand && window.PanGesture(MouseButton.Left),"Space palm");
+        Check(window.Canvas.Cursor==CanvasCursors.OpenHand && window.PanGesture(MouseButton.Left),"Space palm");
         window.BeginPan(onLine,MouseButton.Left);
         RoutedKey(Key.Space,false);
-        Check(window.Canvas.Cursor==PanCursor.OpenHand,"captured pan keeps palm");
+        Check(window.Canvas.Cursor==CanvasCursors.OpenHand,"captured pan keeps palm");
         var shiftPan=new Point(20,10)*(1/dpi);
         window.FinishPan(onLine+shiftPan,MouseButton.Left);
         Check(window.Canvas.Cursor==Cursors.Arrow && window.Canvas.State==approximate,"pan over stroke");
@@ -1153,6 +1262,10 @@ static class Program
         Check(window.AnchorMenu(onLine)?.Items.OfType<MenuItem>().Any(i=>Equals(i.Header,"Insert anchor"))==true,
             "right press on stroke opens insert menu");
         var jointPoint=window.Canvas.View.Screen(bend.Parts[1].A);
+        window.UpdatePointer(jointPoint);
+        Check(window.Canvas.Cursor==CanvasCursors.MoveAnchor,"interior anchor move cursor");
+        window.UpdatePointer(background);
+        Check(window.Canvas.Cursor==Cursors.Arrow,"background restores arrow");
         Check(window.AnchorMenu(jointPoint)?.Items.OfType<MenuItem>().Any(i=>Equals(i.Header,"Remove anchor"))==true,
             "right press on anchor opens edit menu");
         window.MovePan(jointPoint+shiftPan);
@@ -1237,10 +1350,10 @@ static class Program
         Inspect(false);
 
         window.SetPhoto(new(photo),original,name);
+        Press(window.Draw);
         window.AddAnchor(new(6,390));
         window.AddAnchor(new(1528,420));
-        Press(window.Finish);
-        Press(window.BindButton);
+        PressKey(Key.Enter);
         var edge=window.Canvas.State!.Features[0].Path;
         Trace Translate(double y)=>edge.Transform(p=>p+new Point(0,y));
         var midpoint=window.Canvas.View.Screen(edge.Parts[0].At(.5));
@@ -1263,7 +1376,7 @@ static class Program
         window.Request(Translate(10));
         Drain(rejected:true);
         Check(window.Status.Text.Contains("folds") && window.Canvas.Preview==original,"fixed edge fold");
-        Press(window.Discard);
+        PressKey(Key.Escape);
         window.Request(Translate(3));
         Drain();
         var shifted=window.Canvas.State!;
@@ -1276,11 +1389,11 @@ static class Program
                 Check(shifted.Map.Forward(p)==p && shifted.Map.Inverse(p)==p,"fixed photo perimeter");
         }
         var image=window.Canvas.Preview;
-        Press(window.Draw);
+        Press(window.DrawProtection);
         window.AddAnchor(new(500,800));
         window.AddAnchor(new(900,800));
-        Press(window.Finish);
-        Press(window.Guard);
+        Check(window.HandleShortcut(Key.Enter,0),"finish protection with Enter");
+        Drain();
         Check(window.Canvas.Preview==image && window.Canvas.State!.Features[1].Protected &&
               !window.Directions.IsEnabled,"protect after fixed-edge edit");
         Press(window.Undo);
@@ -1319,18 +1432,17 @@ static class Program
         // Rebuild a non-identity preview through the queue, including a
         // preview-bound second curve and both fixed-angle commands.
         window.SetPhoto(new(photo),original,"two lines");
+        Press(window.Draw);
         var directions=(System.Windows.Controls.Primitives.UniformGrid)window.Directions.Children[1];
         window.AddAnchor(new(130,180));
         window.AddAnchor(new(610,185));
-        Press(window.Finish);
-        Press(window.BindButton);
+        PressKey(Key.Enter);
         Press((Button)directions.Children[0]);
         var horizontal=window.Canvas.State!;
         Press(window.Draw);
         window.AddAnchor(new(1030,530));
         window.AddAnchor(new(1034,860));
-        Press(window.Finish);
-        Press(window.BindButton);
+        PressKey(Key.Enter);
         Press((Button)directions.Children[1]);
         var both=window.Canvas.State!;
         Check(!horizontal.Map.Identity && !both.Pixels.SequenceEqual(horizontal.Pixels),"both targets edited");
@@ -1339,7 +1451,7 @@ static class Program
         Press(window.Redo);
         Press(window.Redo);
         Check(window.HistoryKey(Key.Y),"start uncached restore");
-        Press(window.Discard);
+        PressKey(Key.Escape);
         Check(window.Canvas.State!.Map.Identity && window.Redo.IsEnabled,"cancel restore preserves cursor");
         for (int i=0;i<4;i++) Press(window.Redo);
         var restored=window.Canvas.State!;
@@ -1353,8 +1465,13 @@ static class Program
         Check(window.Canvas.Selected==0 && window.Canvas.State!.Pixels.SequenceEqual(both.Pixels),
             "restore older selection");
         Press(window.Sources);
-        Press(window.VisibilityButton);
-        Check(window.Canvas.ShowSources && !window.ResetButton.IsEnabled && !window.DeleteButton.IsEnabled &&
+        Press(WorkspaceTrial.Eye(window,1));
+        Check(window.Canvas.Selected==0 && window.List.SelectedIndex==0 &&
+            !window.Canvas.State!.Features[1].Visible && window.ResetButton.IsEnabled,"hide another curve");
+        Press(window.Undo);
+        Check(window.Canvas.Selected==0 && window.Canvas.State!.Features[1].Visible,"undo another row's eye");
+        Press(WorkspaceTrial.Eye(window,0));
+        Check(window.Canvas.ShowSources && Equals(window.Sources.Tag,"ActiveTool") && !window.ResetButton.IsEnabled && !window.UnbindButton.IsEnabled &&
             !window.Canvas.State!.Features[0].Visible && window.Canvas.State.Map==both.Map,"hidden controls");
         Press(window.Undo);
         window.InsertAnchor(0,.45);
@@ -1366,13 +1483,24 @@ static class Program
         Check(window.Canvas.State.Features[0].Path.Mode(1)==Tangent.Corner,"change type");
         Press(window.Undo);
         Press(window.Undo);
-        Press(window.Guard);
+        Press(WorkspaceTrial.CurveLock(window,0));
         Check(window.Canvas.State!.Features[0].Protected && !window.Directions.IsEnabled,"convert guard");
         Press(window.Undo);
         Press(window.ResetButton);
         Check(window.Canvas.State!.Features.Length==2 && window.Canvas.State.Map!=both.Map,"reset selection");
         Press(window.Undo);
-        Press(window.DeleteButton);
+        string? question=null;
+        window.ConfirmDeletion=prompt=>{ question=prompt; return false; };
+        var prior=window.Canvas.State;
+        Press(WorkspaceTrial.Bin(window,1));
+        Check(question?.Contains("curve 2")==true && window.Canvas.State==prior && window.Canvas.Selected==0,
+            "cancel another row's deletion");
+        question=null;
+        Check(window.HandleShortcut(Key.Delete,0) && question?.Contains("curve 1")==true &&
+            window.Canvas.State==prior,"Delete shortcut asks before removing selection");
+        window.ConfirmDeletion=_=>true;
+        Press(WorkspaceTrial.Bin(window,0));
+        window.ConfirmDeletion=null;
         Check(window.List.Items.Count==1 && window.Canvas.State!.Features[0]==both.Features[1],"delete earlier");
         Press(window.Undo);
         Press(window.UnbindButton);
@@ -1380,7 +1508,7 @@ static class Program
         Press(window.Undo);
         Check(window.Canvas.State!.Map==both.Map && window.List.Items.Count==2,"undo unbind");
         Press(window.Redo);
-        Press(window.Discard);
+        PressKey(Key.Escape);
         Check(window.List.Items.Count==1 && window.Canvas.Draft==null,"discard unbound trace");
         Press(window.Undo);
         Check(window.List.Items.Count==2,"undo after discarded trace");
@@ -1392,9 +1520,9 @@ static class Program
         window.PlaceReference(0,new(550,320));
         window.PlaceReference(1,new(950,325));
         var refs=window.Canvas.References!.ToArray();
-        Check(!window.ApplyPreview.IsEnabled && !window.DeleteButton.IsEnabled &&
+        Check(!window.ApplyPreview.IsEnabled && !window.UnbindButton.IsEnabled &&
             window.Canvas.State==start,"references provisional");
-        Press(window.Discard);
+        PressKey(Key.Escape);
         Check(window.Canvas.References==null && window.Canvas.State==start,"cancel references");
         Press(window.TwoPoints);
         window.PlaceReference(0,new(550,320));
@@ -1442,7 +1570,7 @@ static class Program
         Check(local.Features[0].Radius==240 && window.FullRadius.IsEnabled &&
             !local.Pixels.SequenceEqual(aligned.Pixels),window.Status.Text);
         Press(window.GridButton);
-        Check(window.Canvas.ShowGrid && window.Canvas.State==local,"grid is display only");
+        Check(window.Canvas.ShowGrid && Equals(window.GridButton.Tag,"ActiveTool") && window.Canvas.State==local,"grid is display only");
         panel.UpdateLayout();
         var grid=new RenderTargetBitmap(1100,720,96,96,System.Windows.Media.PixelFormats.Pbgra32);
         grid.Render(panel);
@@ -1453,7 +1581,8 @@ static class Program
         Press(window.Undo);
         Check(window.Canvas.ShowGrid && window.Canvas.State==aligned && window.Radius.Text=="Full","undo radius");
         Press(window.Redo);
-        Check(window.Radius.Text=="240","redo radius");
+        Check(window.Radius.Text=="240" && ((System.Windows.Controls.ListBoxItem)window.List.Items[0])
+            .ToolTip.ToString()!.Contains("240 px"),"redo radius in panel and tooltip");
         Press(window.FullRadius);
         Check(window.Canvas.State!.Pixels.SequenceEqual(aligned.Pixels),"clear radius");
         Press(window.Undo);
@@ -1483,19 +1612,20 @@ static class Program
             PhotoExport.Decode(photo,default))),"no grid or controls in final PNG");
         var cancelled=Path.ChangeExtension(output,"cancelled.png");
         var saving=window.SaveFull(cancelled);
-        window.Discard.RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
+        window.CancelOperation.RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
         AwaitFile(saving);
         Check(!File.Exists(cancelled) && window.Canvas.State==local && window.Undo.IsEnabled,"cancel export");
         Press(window.ResetAll);
-        Check(window.Canvas.State!.Features.IsEmpty && window.Canvas.Preview==original,"reset all");
+        Check(window.Canvas.State!.Features.IsEmpty && window.Canvas.Preview==original &&
+            !window.InfluenceControls.IsEnabled && window.Radius.Text=="","reset clears the selected radius");
         Press(window.Undo);
         Check(window.Canvas.State==local && window.Radius.Text=="240","undo reset all");
         var sessionPath=Path.ChangeExtension(output,"curvewarp");
         AwaitFile(window.SaveSessionFile(sessionPath));
         Check(File.Exists(sessionPath),window.Status.Text);
         var inFlight=window.OpenSessionFile(sessionPath,_=>null);
-        Check(window.Discard.IsEnabled && !window.SaveSession.IsEnabled,"busy while loading");
-        window.Discard.RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
+        Check(window.CancelOperation.Visibility==System.Windows.Visibility.Visible && !window.SaveSession.IsEnabled,"busy while loading");
+        window.CancelOperation.RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
         AwaitFile(inFlight);
         Check(window.Canvas.State==local && window.Undo.IsEnabled,"cancel open preserves live state");
         AwaitFile(window.OpenSessionFile(Path.Combine(Path.GetDirectoryName(output)!,"future.curvewarp"),_=>null));
@@ -1522,12 +1652,92 @@ static class Program
         AwaitFile(window.SaveSessionFile(unfinished));
         window.ClearSession();
         AwaitFile(window.OpenSessionFile(unfinished,_=>Path.Combine(Path.GetDirectoryName(output)!,"large.jpg")));
-        Check(window.Finish.IsEnabled && window.Canvas.Draft!.Parts.Length==1,"resume drawing");
-        window.AddAnchor(new(950,540));
-        Press(window.Finish);
+        Check(window.CanFinish && window.Canvas.Draft!.Parts.Length==1,"resume drawing");
+        PressKey(Key.Enter);
+        var justBound=window.Canvas.State;
+        MenuItem? ContinueAt(Point point) => window.AnchorMenu(window.Canvas.View.Screen(point))?
+            .Items.OfType<MenuItem>().SingleOrDefault(i=>Equals(i.Header,"Continue drawing"));
+        void ExtendAt(Point point)
+        {
+            var item=ContinueAt(point)!;
+            item.RaiseEvent(new System.Windows.RoutedEventArgs(MenuItem.ClickEvent));
+            Check(window.CanFinish && !window.BindButton.IsEnabled,"resume at endpoint");
+        }
+        ExtendAt(new(120,510));
+        RoutedKey(Key.Back,true,window.Canvas);
+        Check(window.Canvas.First==new Point(830,520) && window.Canvas.Draft==null,"remove resumed endpoint");
+        window.AddAnchor(new(90,480));
+        Check(window.Canvas.Draft!.Parts[0].D==new Point(830,520) && window.Canvas.First==new Point(90,480),
+            "continue from remaining point in the original direction");
+        PressKey(Key.Escape);
+        Check(window.Canvas.State==justBound && window.Canvas.Draft==null,"cancel restores automatic binding");
+        ExtendAt(new(830,520));
+        window.DrawClick(new(950,540),1);
+        var lastSquare=window.Canvas.View.Screen(new(950,540));
+        window.UpdatePointer(lastSquare+new Point(5,0));
+        Check(window.Canvas.Guide!=null && window.Canvas.Cursor==Cursors.Cross,"outside the square still previews a short segment");
+        var insideSquare=lastSquare+new Point(4,-4);
+        window.UpdatePointer(insideSquare);
+        Check(window.Canvas.Guide==null && window.Canvas.Cursor==CanvasCursors.Finish,"finish cursor inside the last square");
+        window.DrawClick(window.Canvas.View.Image(insideSquare),1,Mod.Shift);
+        Drain();
+        Check(window.Canvas.State!.Features.Length==2 && window.Canvas.State.Features[^1].Path.Parts.Length==2,
+            "single click inside last square finishes extension without an extra anchor");
+        Press(window.Undo);
+        Check(ContinueAt(new(830,520))==null,"no extension at interior join");
+        window.InsertAnchor(0,.5);
+        var originalTrace=window.Canvas.Draft!;
+        ExtendAt(new(120,510));
+        window.UpdatePointer(window.Canvas.View.Screen(new(50,470)));
+        Check(window.Canvas.Guide?.Start==new Point(120,510),"guide starts at selected endpoint");
+        window.DrawClick(new(80,490),1,Mod.Shift);
+        Check(window.Canvas.First==new Point(90,480) && window.HandleShortcut(Key.Back,0),
+            "Shift extends from first endpoint");
+        window.AddAnchor(new(90,490));
+        window.AddAnchor(new(50,470));
+        Shortcut(Key.Z);
+        Check(window.Canvas.First==new Point(90,490),"undo one prepended anchor");
+        Check(window.HandleShortcut(Key.Back,0) && window.Canvas.Draft==originalTrace,"backspace restores original joins");
+        Check(window.HandleShortcut(Key.Back,0) && window.Canvas.First==originalTrace.Parts[1].A,
+            "backspace trims the resumed end");
+        window.AddAnchor(new(75,480));
+        PressKey(Key.Escape);
+        Check(window.Canvas.Draft==originalTrace && window.BindButton.IsEnabled,"cancel extension");
+        ExtendAt(new(120,510));
+        window.AddAnchor(new(90,490));
+        var extended=window.Canvas.Draft!;
+        Check(extended.Parts.Skip(1).SequenceEqual(originalTrace.Parts) &&
+            extended.Mode(2)==Tangent.Smooth,"preserve existing joins and cubics");
+        var extending=Path.ChangeExtension(output,"extending.curvewarp");
+        AwaitFile(window.SaveSessionFile(extending));
+        Press(window.SelectTool);
+        Shortcut(Key.Z);
+        Check(window.Canvas.Draft==originalTrace,"undo extension as one edit");
+        Shortcut(Key.Y);
+        Check(window.Canvas.Draft==extended,"redo extension");
+        Check(!window.HandleShortcut(Key.Back,0) && window.Canvas.Draft==extended,"ignore after finish");
+        window.ClearSession();
+        AwaitFile(window.OpenSessionFile(extending,_=>Path.Combine(Path.GetDirectoryName(output)!,"large.jpg")));
+        Check(window.BindButton.IsEnabled && EditHistory.Same(window.Canvas.Draft,extended) &&
+            ContinueAt(new(90,490))!=null,"reopen extended trace");
         Press(window.BindButton);
         Check(window.Canvas.State!.Features.Length==2 && window.Canvas.State.Pixels.SequenceEqual(local.Pixels),
             "finish resumed trace without jump");
+        Press(WorkspaceTrial.CurveLock(window,window.Canvas.Selected));
+        Press(window.UnbindButton);
+        Press(window.Undo);
+        Press(window.Redo);
+        ExtendAt(new(950,540));
+        Check(!window.DrawProtection.IsEnabled && window.Draw.IsEnabled,"resume protection after unbind redo");
+        Press(window.Draw);
+        PressKey(Key.Escape);
+        ExtendAt(new(950,540));
+        window.DrawClick(new(1050,560),1);
+        window.DrawClick(new(1050,560),2);
+        Drain();
+        Check(window.Canvas.State!.Features[^1].Protected &&
+            window.Canvas.State.Features[^1].Path.Parts[^1].D==new Point(1050,560) &&
+            !window.Directions.IsEnabled,"finish unbound protection after cancelled tool change");
         window.ClearSession();
         Check(window.Canvas.State==null && !window.Undo.IsEnabled && !window.ApplyPreview.IsEnabled &&
             !window.GridButton.IsEnabled,"cancel session");

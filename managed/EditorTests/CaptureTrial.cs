@@ -201,15 +201,46 @@ internal static class CaptureTrial
             Check(!canvas.Invalid,window.Status.Text);
             CheckBoundary();
         }
+        void PressKey(Key key)
+        {
+            Check(window.HandleShortcut(key,0),"Handle "+key);
+            Wait(window.Pending);
+            Check(!canvas.Invalid,window.Status.Text);
+            CheckBoundary();
+        }
         CheckBoundary();
         Check(new[]{window.EditingTools,window.CurveTools,(Panel)window.SamplingTools}
             .All(p=>p.Visibility==Visibility.Visible) && !window.PanGesture(MouseButton.Left) &&
             window.PanGesture(MouseButton.Right),"Editing controls and pan gestures");
         var original=canvas.Preview;
+        // This offscreen window loads the photo before layout. Fit the arranged
+        // canvas before testing clicks against screen-sized anchor squares.
+        Press(window.FitButton);
+        Check(canvas.View.Scale>.1 && !window.ZoomSelection.IsEnabled,"captured photo without curves");
+        Press(window.Draw);
         window.AddAnchor(new(150,500));
-        window.AddAnchor(new(1350,500));
-        Press(window.Finish);
+        window.DrawClick(new(1350,540),1,ModifierKeys.Shift);
+        Check(canvas.Draft!.Parts[0].D.Y==500,"Shift constrains captured trace");
+        Check(window.ZoomSelection.IsEnabled,"zoom is available for a draft segment");
+        window.AddAnchor(new(1400,550));
+        Check(window.HandleShortcut(Key.Back,0) && canvas.Draft!.Parts[^1].D.X==1350,
+            "Backspace restores previous endpoint");
+        window.DrawClick(new(1351,500),2);
+        Wait(window.Pending);
+        Check(canvas.State!.Features.Single().Path.Parts.Length==1,"automatic captured line");
+        Press(window.Undo);
+        Check(window.BindButton.IsEnabled && canvas.Draft!.Parts.Length==1,"Double-click finishes captured trace");
+        var endpoint=canvas.View.Screen(new(150,500));
+        var resume=window.AnchorMenu(endpoint)!.Items.OfType<MenuItem>().Single(i=>Equals(i.Header,"Continue drawing"));
+        resume.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        window.AddAnchor(new(100,450));
+        Check(canvas.Draft!.Parts.Length==2 && canvas.Draft.Parts[0].D.X==150,"Extend captured trace");
+        PressKey(Key.Escape);
+        Check(canvas.Draft!.Parts.Length==1 && window.BindButton.IsEnabled,"Restore captured trace");
         Press(window.BindButton);
+        var boundMenu=window.AnchorMenu(canvas.View.Screen(new(150,500)));
+        Check(boundMenu!=null && !boundMenu.Items.OfType<MenuItem>().Any(i=>Equals(i.Header,"Continue drawing")),
+            "Bound endpoint cannot extend");
         Check(canvas.Preview==original && canvas.State!.Map.Identity,"Binding changed the photo");
         var middle=canvas.View.Screen(new(750,500));
         Check(window.BeginDrag(middle),"Grab captured target");
@@ -237,24 +268,67 @@ internal static class CaptureTrial
         Press(window.ResetAll);
         Check(canvas.State!.Map.Identity && window.ViewShortcut(Key.P,ModifierKeys.Control),"Reset and draw");
         window.AddAnchor(new(150,700));
+        Press(window.DrawProtection);
         window.AddAnchor(new(1350,700));
-        Press(window.Finish);
-        Press(window.Guard);
+        PressKey(Key.Enter);
         Check(canvas.State!.Features.Single().Protected,"Captured protection");
+        var protectMenu=window.AnchorMenu(canvas.View.Screen(new(1350,700)))!;
+        protectMenu.Items.OfType<MenuItem>().Single(i=>Equals(i.Header,"Continue drawing"))
+            .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        window.AddAnchor(new(1400,700));
+        PressKey(Key.Enter);
+        Check(canvas.State!.Features.Single() is { Protected:true,Path.Parts.Length:2 },
+            "Extend freshly protected trace without changing its role");
+        Press(window.UnbindButton);
+        var unboundMenu=window.AnchorMenu(canvas.View.Screen(new(150,700)))!;
+        unboundMenu.Items.OfType<MenuItem>().Single(i=>Equals(i.Header,"Continue drawing"))
+            .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        window.AddAnchor(new(100,700));
+        window.UpdatePointer(canvas.View.Screen(new(100,700)));
+        Check(canvas.Cursor==CanvasCursors.Finish,"protected endpoint finish cursor");
+        Check(window.HandleShortcut(Key.Back,ModifierKeys.Shift) && canvas.Draft!.Parts[0].A.X==150,
+            "Backspace while extending protection with Shift held");
+        window.AddAnchor(new(100,700));
+        window.DrawClick(new(100,700),1);
+        Wait(window.Pending);
+        Check(canvas.State!.Features.Single() is { Protected:true,Path.Parts.Length:3 } &&
+            !window.Directions.IsEnabled,"Click the last prepended point to finish a protected trace");
         foreach (var y in new[]{200,430})
         {
             Press(window.Draw);
             window.AddAnchor(new(150,y));
             window.AddAnchor(new(1350,y));
-            Press(window.Finish);
-            Press(window.BindButton);
+            PressKey(Key.Enter);
         }
         WorkspaceTrial.Layout(window,true);
+        var lockedImage=canvas.Preview;
+        var box=WorkspaceTrial.EditName(window,0);
+        box.Text="Roof";
+        Check(window.HandleShortcut(Key.Enter,0) && canvas.State!.Features[0].Name=="Roof" &&
+            canvas.Preview==lockedImage,"Rename protected curve in Photoshop");
+        window.List.SelectedIndex=2;
+        Press(WorkspaceTrial.CurveLock(window,0));
+        Check(!canvas.State!.Features[0].Protected && canvas.Selected==2 && canvas.Preview==lockedImage,
+            "Unlock captured protection by row");
+        Press(WorkspaceTrial.CurveLock(window,0));
+        Check(canvas.State!.Features[0].Protected && canvas.Selected==2 && canvas.Preview==lockedImage,
+            "Relock captured curve by row");
+        Press(WorkspaceTrial.Eye(window,0));
+        var selectedId=canvas.State!.Features[2].Id;
+        window.ConfirmDeletion=prompt=>prompt.Contains("Roof") && prompt.Contains("(hidden, protected)");
+        Press(WorkspaceTrial.Bin(window,0));
+        Check(canvas.State!.Features.Length==2 && canvas.Selected==1 && canvas.State.Features[1].Id==selectedId,
+            "Delete hidden protection without changing selected curve");
+        Press(window.Undo);
+        Check(canvas.Selected==2 && canvas.State!.Features[0] is { Visible:false,Protected:true },
+            "Undo row deletion restores visibility and selection");
+        window.ConfirmDeletion=null;
         bool closed=false;
         window.Closed+=(_,_)=>closed=true;
         window.ReturnToHost.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(closed,"Return to Photoshop");
         var interrupted=new Editor(capture,edit:true);
+        interrupted.ViewShortcut(Key.P,ModifierKeys.Control);
         interrupted.AddAnchor(new(100,100));
         var decision=interrupted.MayLeave();
         Check(!decision.IsCompleted && interrupted.LeaveSave.Visibility==Visibility.Collapsed,

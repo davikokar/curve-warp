@@ -12,7 +12,7 @@ public partial class Editor
     private enum Command
     {
         None, Help, Fit, Actual, Selection, Draw, Original, Baseline, Overlays,
-        Pan, Finish, Escape, Delete, Undo, Redo, Open, Restore, Save
+        Pan, Finish, Escape, RemoveLastAnchor, Delete, Undo, Redo, Open, Restore, Save
     }
 
     private sealed record Shortcut(Command Action,string Description,Key Key,ModifierKeys Modifiers=0,
@@ -26,7 +26,8 @@ public partial class Editor
         {
             get
             {
-                var name=Key switch { Key.D1=>"1", Key.D2=>"2", Key.Enter=>"Enter", Key.Escape=>"Esc", _=>Key.ToString() };
+                var name=Key switch { Key.D1=>"1", Key.D2=>"2", Key.Enter=>"Enter", Key.Escape=>"Esc",
+                    Key.Back=>"Backspace", _=>Key.ToString() };
                 string prefix=Modifiers switch { ModifierKeys.Control=>"Ctrl+", ModifierKeys.None=>"", _=>"Ctrl+Shift+" };
                 return Alternate==Key.None ? prefix+name : $"{Alternate} / {prefix}{name}";
             }
@@ -39,15 +40,16 @@ public partial class Editor
         new(Command.Help,"Show or hide keyboard shortcuts",Key.F1),
         new(Command.Fit,"Fit the photo to the window",Key.F,Ctrl,Key.F),
         new(Command.Actual,"Inspect at 100% (one image pixel per screen pixel)",Key.D1,Ctrl),
-        new(Command.Selection,"Zoom to the selected curve or draft",Key.D2,Ctrl),
+        new(Command.Selection,"Zoom to curve · Frame the selected curve or draft",Key.D2,Ctrl),
         new(Command.Pan,"Hold and drag to pan, even while drawing",Key.Space),
         new(Command.Original,"Hold to see the original without overlays",Key.B,Ctrl,Key.O),
         new(Command.Baseline,"Hold for bicubic after choosing another method at 100% or above",Key.I,Ctrl),
         new(Command.Overlays,"Show or hide overlays",Key.H,Ctrl),
-        new(Command.Draw,"Start a Bézier trace",Key.P,Ctrl,Key.P),
+        new(Command.Draw,"Draw line · Bind the line when you finish",Key.P,Ctrl,Key.P),
+        new(Command.RemoveLastAnchor,"Remove the last point and keep drawing",Key.Back),
         new(Command.Finish,"Finish the trace or confirm a radius or reference line",Key.Enter),
         new(Command.Escape,"Revert input or cancel the current operation",Key.Escape),
-        new(Command.Delete,"Remove the selected curve and its contribution",Key.Delete),
+        new(Command.Delete,"Confirm deletion of the selected curve and its contribution",Key.Delete),
         new(Command.Undo,"Undo the last anchor or edit",Key.Z,Ctrl),
         new(Command.Redo,"Redo the last anchor or edit",Key.Y,Ctrl),
         new(Command.Open,"Open a photo",Key.O,Ctrl,DesktopOnly:true),
@@ -69,8 +71,8 @@ public partial class Editor
         foreach (var (button,command) in new (Button,Command)[]{
             (HelpButton,Command.Help),(FitButton,Command.Fit),(ActualButton,Command.Actual),
             (ZoomSelection,Command.Selection),(Draw,Command.Draw),(OriginalButton,Command.Original),
-            (Baseline,Command.Baseline),(Overlays,Command.Overlays),(Finish,Command.Finish),
-            (Discard,Command.Escape),(DeleteButton,Command.Delete),(OpenPhoto,Command.Open),
+            (Baseline,Command.Baseline),(Overlays,Command.Overlays),
+            (CancelOperation,Command.Escape),(OpenPhoto,Command.Open),
             (OpenSession,Command.Restore),(SaveSession,Command.Save)})
             button.ToolTip=BindingFor(command).Hint;
     }

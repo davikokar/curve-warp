@@ -3,7 +3,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import tempfile
+from trial_workspace import trial_folder
 
 import numpy as np
 from PIL import Image
@@ -104,7 +104,7 @@ def verify_results(results):
 
 def main():
     Path("build").mkdir(exist_ok=True)
-    folder = Path(tempfile.mkdtemp(dir="build", prefix="cues-"))
+    folder = trial_folder("cues-")
     print(folder, flush=True)
     photos = references()
     results = []

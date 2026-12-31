@@ -2,13 +2,13 @@
 from pathlib import Path
 import os
 import subprocess
-import tempfile
+from trial_workspace import trial_folder
 import numpy as np
 from PIL import Image, ImageCms
 from skimage import data_dir
 from photo_trial import distort, report
 
-folder = Path(tempfile.mkdtemp(prefix="editor-", dir="build"))
+folder = trial_folder("editor-")
 photo = Image.open(Path(data_dir) / "astronaut.png").convert("RGB")
 reference = np.asarray(photo)
 image = distort(reference)

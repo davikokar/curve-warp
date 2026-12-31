@@ -31,6 +31,7 @@ Load additional design, testing, conventions and decision records when relevant 
 - Trace behavioral changes to stable PRD IDs. Update tests and documentation together. Identify the affected products. For shared changes, test both workflows and compare matched lossless output where supported. Report Desktop, simulated-host and live CS6 evidence separately, including gaps.
 - When parallel work is authorized, use independent ownership and isolated worktrees where appropriate.
 - Keep secrets, SDKs, original photos, temporary buffers and private test content out of version control. Respect third-party licensing. Do not install software, modify Photoshop, discard changes, commit or push without authorization.
+- After testing, automatically clean up temporary files created by your own runs, including scratch builds, generated fixtures, packaging intermediates and temporary logs. Track exact paths from creation, wait for dependent processes to finish and verify cleanup, including after failures. Never sweep existing folders. Preserve development tools and caches, user files, backups, recovery kits, release artifacts, required evidence and deliverables. Report any leftovers you could not remove.
 
 ## Commands and evidence
 

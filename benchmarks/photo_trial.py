@@ -2,7 +2,7 @@
 import os
 from pathlib import Path
 import subprocess
-import tempfile
+from trial_workspace import trial_folder
 
 import numpy as np
 from PIL import Image
@@ -32,9 +32,7 @@ def report(name, expected, actual):
 
 
 def main():
-    output = Path("build")
-    output.mkdir(exist_ok=True)
-    directory = Path(tempfile.mkdtemp(dir=output, prefix="poc-b-"))
+    directory = trial_folder("poc-b-")
     print(directory, flush=True)
     photo = np.asarray(Image.open(Path(data_dir) / "astronaut.png").convert("RGB"))
     distorted = distort(photo)

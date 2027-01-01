@@ -3,7 +3,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import tempfile
+from trial_workspace import trial_folder
 
 import numpy as np
 from PIL import Image
@@ -96,7 +96,7 @@ def geometry(actual, truth):
 
 def main():
     Path("build").mkdir(exist_ok=True)
-    folder = Path(tempfile.mkdtemp(dir="build", prefix="shape-"))
+    folder = trial_folder("shape-")
     print(folder, flush=True)
     photos = {name: np.asarray(Image.open(Path(data_dir)/(name+".png")).convert("RGB"))
               for name in PHOTOS}

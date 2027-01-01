@@ -15,6 +15,25 @@ namespace CurveWarp.Desktop;
 
 public partial class Editor
 {
+    internal SaveFileDialog CreateFullExportDialog(Photo photo)
+    {
+        // Match the decoded source even if the file was renamed. The extension
+        // stays off the suggested name so a new filter choice can still take effect.
+        var source=photo.EncodedOriginal.AsSpan();
+        bool canTiff=photo.Depth==16 || photo.HasAlpha;
+        int filter=source is [0xff,0xd8,0xff,..] ? 2 :
+            canTiff && TiffDirectory.IsTiff(source) ? 3 : 1;
+        return new SaveFileDialog
+        {
+            InitialDirectory=PhotoDirectory,
+            Title=$"Export full resolution · {photo.Format}",
+            Filter=$"PNG · Lossless {photo.Format}|*.png|JPEG RGB8{(photo.HasAlpha ? " on white" : "")} · Quality {PhotoExport.JpegQuality}% (lossy)|*.jpg;*.jpeg"+
+                (canTiff ? $"|TIFF {photo.Format} (uncompressed)|*.tif;*.tiff" : ""),
+            FilterIndex=filter,AddExtension=false,OverwritePrompt=false,
+            FileName=Path.GetFileNameWithoutExtension(photoPath)+"-corrected"
+        };
+    }
+
     private async void ExportFull(object sender,RoutedEventArgs e)
     {
         if (capture!=null) return;
@@ -26,20 +45,14 @@ public partial class Editor
         if (State==null) return;
         var photo=State.Photo;
         int depth=photo.Depth;
-        var dialog=new SaveFileDialog
+        var dialog=CreateFullExportDialog(photo);
+        if (ChooseImage(dialog,true,depth,photo.HasAlpha) is { } target)
         {
-            Title=$"Export full resolution · {photo.Format}",
-            Filter=$"PNG · Lossless {photo.Format}|*.png|JPEG RGB8{(photo.HasAlpha ? " on white" : "")} · Quality {PhotoExport.JpegQuality}% (lossy)|*.jpg;*.jpeg"+
-                (depth==16 || photo.HasAlpha ? $"|TIFF {photo.Format} (uncompressed)|*.tif;*.tiff" : ""),
-            AddExtension=false,OverwritePrompt=false,
-            FileName=Path.GetFileNameWithoutExtension(photoName)+"-corrected"
-        };
-        if (ChooseNewImage(dialog,true,depth,photo.HasAlpha) is string path)
-        {
+            string path=target.Path;
             if (JpegWarning(path,depth,photo.HasAlpha) is string warning &&
                 MessageBox.Show(this,warning,
                     "Export RGB8 JPEG",MessageBoxButton.YesNo,MessageBoxImage.Information,MessageBoxResult.No)!=MessageBoxResult.Yes) return;
-            await SaveFull(path,reason=>ExportFailed(path,reason));
+            await SaveFull(target,reason=>ExportFailed(path,reason));
         }
     }
 
@@ -54,25 +67,39 @@ public partial class Editor
     internal static string OutputPath(string path,int filterIndex) =>
         Path.HasExtension(path) && !path.EndsWith("-corrected",StringComparison.OrdinalIgnoreCase) ? path : path+(filterIndex switch { 2=>".jpg",3=>".tif",_=>".png" });
 
-    private string? ChooseNewImage(SaveFileDialog dialog,bool allowJpeg,int depth=8,bool alpha=false)
+    private ExportTarget? ChooseImage(SaveFileDialog dialog,bool allowJpeg,int depth=8,bool alpha=false)
     {
-        string? path=null;
+        ExportTarget? target=null;
+        // The native prompt would check the typed name before OutputPath adds the suffix.
         dialog.FileOk+=(_,e)=>
         {
-            path=OutputPath(dialog.FileName,dialog.FilterIndex);
-            if (PhotoExport.DestinationError(path,allowJpeg,depth,alpha) is not string reason) return;
-            e.Cancel=true;
-            ExportFailed(path,reason);
+            var path=OutputPath(dialog.FileName,dialog.FilterIndex);
+            try
+            {
+                target=ExportTarget.Choose(path,photoPath,allowJpeg,depth,alpha,question=>
+                    MessageBox.Show(this,question,"Replace image?",MessageBoxButton.YesNo,
+                        MessageBoxImage.Warning,MessageBoxResult.No)==MessageBoxResult.Yes);
+                e.Cancel=target==null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                e.Cancel=true;
+                ExportFailed(path,ex.Message);
+            }
         };
-        return dialog.ShowDialog(this)==true ? path : null;
+        return dialog.ShowDialog(this)==true ? target : null;
     }
 
     private void ExportFailed(string path,string reason) =>
         MessageBox.Show(this,$"{reason}\n\nDestination\n{path}","Image was not saved",
             MessageBoxButton.OK,MessageBoxImage.Warning);
 
-    internal Task SaveFull(string path,Action<string>? onFailure=null)
+    internal Task SaveFull(string path,Action<string>? onFailure=null) =>
+        SaveFull(new ExportTarget(path),onFailure);
+
+    internal Task SaveFull(ExportTarget target,Action<string>? onFailure=null)
     {
+        string path=target.Path;
         if (!FullExport.IsEnabled || State==null || !Settled || RadiusPending)
             throw new InvalidOperationException("Finish a valid edit before export.");
         var snapshot=State;
@@ -86,9 +113,45 @@ public partial class Editor
             });
             await InspectionPending.WaitAsync(token);
             var cached=inspectionAtStart?.Decoded;
-            await Task.Run(()=>PhotoExport.Save(snapshot,path,token,progress.Report,method,antiAlias,cached),token);
+            await Task.Run(()=>PhotoExport.Save(snapshot,target,token,progress.Report,method,antiAlias,cached),token);
             return $"Saved {snapshot.Photo.Width} × {snapshot.Photo.Height} {(PhotoExport.Format(path)=="JPEG" ? "RGB8" : snapshot.Photo.Format)} {PhotoExport.Format(path)} · {path}";
         },onFailure,keepInspection:true,cancelLabel:"Cancel export");
+    }
+}
+
+// Only a confirmed target can replace a file. Keep that approval tied to
+// the selected path and recheck the file after a potentially long render.
+internal sealed class ExportTarget(string path)
+{
+    internal string Path { get; }=path;
+    private FileInfo? previous;
+    internal bool Replacing => previous!=null;
+
+    internal static ExportTarget? Choose(string path,string source,bool full,int depth,bool alpha,
+        Func<string,bool> confirm)
+    {
+        if (PhotoExport.DestinationError(path,full,depth,alpha,allowExisting:true) is string reason)
+            throw new IOException(reason);
+        var file=new FileInfo(path);
+        if (source.Length>0 && string.Equals(file.FullName,System.IO.Path.GetFullPath(source),StringComparison.OrdinalIgnoreCase))
+            throw new IOException("Choose a different filename to preserve the original photo.");
+        var target=new ExportTarget(file.FullName);
+        if (!file.Exists) return target;
+        if (!confirm($"This file already exists. Replace it?\n\n{file.FullName}")) return null;
+        target.previous=file;
+        return target;
+    }
+
+    internal void Publish(string temp)
+    {
+        if (previous!=null)
+        {
+            var current=new FileInfo(Path);
+            if (!current.Exists || current.Length!=previous.Length ||
+                current.LastWriteTimeUtc!=previous.LastWriteTimeUtc || current.CreationTimeUtc!=previous.CreationTimeUtc)
+                throw new IOException("The destination changed after confirmation. Check the file and export again.");
+        }
+        File.Move(temp,Path,overwrite:Replacing);
     }
 }
 
@@ -146,7 +209,7 @@ internal static class PhotoExport
         _ => ""
     };
 
-    internal static string? DestinationError(string path,bool allowJpeg,int depth=8,bool alpha=false)
+    internal static string? DestinationError(string path,bool allowJpeg,int depth=8,bool alpha=false,bool allowExisting=false)
     {
         if (allowJpeg && Format(path)=="") return depth==16 || alpha
             ? "Choose a filename ending in .png, .jpg, .jpeg, .tif or .tiff."
@@ -154,19 +217,23 @@ internal static class PhotoExport
         if (Format(path)=="TIFF" && depth!=16 && !alpha) return "TIFF export requires an RGB16 or RGBA original.";
         if (!allowJpeg && Format(path)!="PNG")
             return "Choose a filename ending in .png.";
-        if (File.Exists(path) || Directory.Exists(path))
-            return "Choose a new filename. Existing files are never replaced.";
+        if (Directory.Exists(path)) return "Choose a filename, not a folder.";
+        if (!allowExisting && File.Exists(path)) return "Replacing an existing file requires confirmation.";
         return null;
     }
 
     internal static void Save(Session state,string path,CancellationToken token,Action<string> report,
+        Interpolation method=Interpolation.CatmullRom,bool antiAlias=true,Decoded? cached=null) =>
+        Save(state,new ExportTarget(path),token,report,method,antiAlias,cached);
+
+    internal static void Save(Session state,ExportTarget target,CancellationToken token,Action<string> report,
         Interpolation method=Interpolation.CatmullRom,bool antiAlias=true,Decoded? cached=null)
     {
-        if (DestinationError(path,true,state.Photo.Depth,state.Photo.HasAlpha) is string reason) throw new IOException(reason);
+        if (DestinationError(target.Path,true,state.Photo.Depth,state.Photo.HasAlpha,target.Replacing) is string reason) throw new IOException(reason);
         state.ValidateFinal(token);
         var photo=state.Photo;
-        if (photo.Depth==16) SavePixels<ushort>(state,path,token,report,method,antiAlias,cached);
-        else SavePixels<byte>(state,path,token,report,method,antiAlias,cached);
+        if (photo.Depth==16) SavePixels<ushort>(state,target,token,report,method,antiAlias,cached);
+        else SavePixels<byte>(state,target,token,report,method,antiAlias,cached);
     }
 
     internal static void RenderStrip<T>(Session state,T[] source,T[] strip,int top,int height,
@@ -176,9 +243,10 @@ internal static class PhotoExport
             antiAlias:antiAlias,alpha:state.Photo.HasAlpha,destination:strip);
     }
 
-    private static void SavePixels<T>(Session state,string path,CancellationToken token,Action<string> report,
+    private static void SavePixels<T>(Session state,ExportTarget target,CancellationToken token,Action<string> report,
         Interpolation method,bool antiAlias,Decoded? cached) where T : unmanaged, IEquatable<T>
     {
+        string path=target.Path;
         string format=Format(path);
         bool jpeg=format=="JPEG";
         var photo=state.Photo;
@@ -256,7 +324,7 @@ internal static class PhotoExport
                 else Copy<T>(frame,null,token,photo.HasAlpha,expected,strip);
             }
             token.ThrowIfCancellationRequested();
-            File.Move(temp,path,false);
+            target.Publish(temp);
         }
         catch
         {

@@ -16,10 +16,14 @@ public partial class Editor
 
     private void UpdateTools(bool idle)
     {
-        GridButton.IsEnabled=!loading && State!=null && !Canvas.Compare;
-        GridButton.Background=Canvas.ShowGrid?Brushes.SteelBlue:Brushes.DimGray;
-        TwoPoints.Content=Canvas.References==null ? "Two references…" : "Straighten through points";
-        TwoPoints.IsEnabled=idle && (Directions.IsEnabled || Canvas.References!=null);
+        bool placing=Canvas.References!=null;
+        TwoPoints.IsEnabled=idle && (Directions.IsEnabled || placing);
+        TwoPoints.Tag=placing ? "ActiveTool" : null;
+        ReferenceIcon.Visibility=placing ? Visibility.Collapsed : Visibility.Visible;
+        ConfirmReferencesIcon.Visibility=placing ? Visibility.Visible : Visibility.Collapsed;
+        System.Windows.Automation.AutomationProperties.SetName(TwoPoints,placing ? "Straighten through points" : "Two references");
+        TwoPoints.ToolTip=placing ? "Straighten through points · Click or press Enter to apply. Esc cancels."
+            : "Two references · Drag two points along the curve to define a straight line.";
         var feature=Canvas.Selected<0 ? null : State!.Features[Canvas.Selected];
         if (!ReferenceEquals(feature,displayedFeature))
         {
@@ -71,7 +75,7 @@ public partial class Editor
         Refresh();
     }
 
-    private string CurrentRadius => displayedFeature is { Protected:false } f
+    private string CurrentRadius => displayedFeature is { Protected:false,Unbound:false } f
         ? f.Radius?.ToString(CultureInfo.CurrentCulture) ?? "Full" : "";
 
     private void ResetInput() => Radius.Text=CurrentRadius;
@@ -119,7 +123,7 @@ public partial class Editor
             Canvas.Hidden=false;
             Canvas.References=[trace.Parts[0].A,trace.Parts[^1].D];
             Canvas.Focus();
-            Refresh("Drag the cyan points along the curve. Enter straightens through them. Esc cancels.");
+            Refresh("Drag the cyan points. Click the checkmark or press Enter to straighten. Esc cancels.");
             return;
         }
         try
@@ -145,9 +149,7 @@ public partial class Editor
 
     private void ResetSession(object sender,RoutedEventArgs e)
     {
-        if (drawing) anchors.KeepSampling(history,priorSelection);
-        drawing=false;
-        anchors.Clear();
+        if (drawing) EndDrawing();
         Manage((s,_,_)=>new Session(s.Photo),"All curves cleared. Undo to restore.");
     }
 
@@ -161,8 +163,11 @@ public partial class Editor
         queue.Cancel();
         StopPreparation();
         history.Clear();
+        continuation=null;
+        extendStart=false;
         anchors.Clear();
-        adjacent=transaction=null;
+        adjacent=transaction=pausedBinding=null;
+        draftName=null;
         ResetInput();
         List.SelectedIndex=-1;
         List.Items.Clear();
@@ -176,34 +181,44 @@ public partial class Editor
         Canvas.ShowSources=Canvas.ShowGrid=Canvas.Hidden=Canvas.Invalid=drawing=false;
         Metadata.Text="";
         savedEdit=null;
-        photoName="";
+        photoPath="";
         Title="Curve Warp";
         Refresh("Photo closed. The original file is unchanged.");
+    }
+
+    internal SaveFileDialog CreatePreviewExportDialog(Photo photo)
+    {
+        return new SaveFileDialog
+        {
+            InitialDirectory=PhotoDirectory,
+            Title=$"Export preview PNG · {photo.RasterWidth} × {photo.RasterHeight} {(photo.HasAlpha ? "RGBA8" : "RGB8")} · no embedded profile",
+            Filter="Preview PNG|*.png",FileName=Path.GetFileNameWithoutExtension(photoPath)+"-preview.png",OverwritePrompt=false
+        };
     }
 
     private void ExportPreview(object sender,RoutedEventArgs e)
     {
         if (capture!=null || RadiusPending || !ApplyPreview.IsEnabled) return;
         var photo=State!.Photo;
-        var dialog=new SaveFileDialog
-        {
-            Title=$"Export preview PNG · {photo.RasterWidth} × {photo.RasterHeight} {(photo.HasAlpha ? "RGBA8" : "RGB8")} · no embedded profile",
-            Filter="Preview PNG|*.png",FileName="Curve Warp preview.png",OverwritePrompt=false
-        };
-        if (ChooseNewImage(dialog,false) is not string path) return;
+        var dialog=CreatePreviewExportDialog(photo);
+        if (ChooseImage(dialog,false) is not { } target) return;
+        string path=target.Path;
         try
         {
-            SavePreview(path);
+            SavePreview(target);
             Refresh($"Saved {photo.RasterWidth} × {photo.RasterHeight} preview PNG · {path}");
         }
         catch (Exception ex) { string reason=Guidance.Failure(Work.Export,ex); Refresh(reason,true); ExportFailed(path,reason); }
     }
 
-    internal void SavePreview(string path)
+    internal void SavePreview(string path) => SavePreview(new ExportTarget(path));
+
+    internal void SavePreview(ExportTarget target)
     {
+        string path=target.Path;
         if (!ApplyPreview.IsEnabled || State==null || RadiusPending || !Settled)
             throw new InvalidOperationException("Finish a valid edit before saving a preview.");
-        if (PhotoExport.DestinationError(path,false) is string reason) throw new IOException(reason);
+        if (PhotoExport.DestinationError(path,false,allowExisting:target.Replacing) is string reason) throw new IOException(reason);
         var encoder=new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(PhotoFile.Bitmap(State.Photo,State.Pixels)));
         string temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
@@ -211,7 +226,7 @@ public partial class Editor
         try
         {
             using (file) encoder.Save(file);
-            File.Move(temp,path);
+            target.Publish(temp);
         }
         catch
         {

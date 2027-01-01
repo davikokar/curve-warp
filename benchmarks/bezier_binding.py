@@ -3,7 +3,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import tempfile
+from trial_workspace import trial_folder
 
 import numpy as np
 from scipy.ndimage import map_coordinates
@@ -23,7 +23,7 @@ def single_pass(image, xy):
 
 def main():
     Path("build").mkdir(exist_ok=True)
-    folder = Path(tempfile.mkdtemp(dir="build", prefix="bezier-"))
+    folder = trial_folder("bezier-")
     print(folder, flush=True)
     command = ["dotnet", DLL, "bezier"]
     env = dict(os.environ, DOTNET_TieredCompilation="0")

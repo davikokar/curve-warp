@@ -50,6 +50,7 @@ public sealed class BezierSession
         public readonly Mapping? Frame = frame;
         public readonly bool Preview = preview;
         public readonly bool Protection = protection;
+        public Binding? BeforeProtection;
         public int Guard=-1;
         public double? Radius;
         public double ChordError;
@@ -377,19 +378,21 @@ public sealed class BezierSession
         var next=Fork(false);
         int guard=curves[id].Guard;
         next.curves.RemoveAt(id);
-        if (guard>=0)
-        {
-            next.EnsureDomain(token);
-            var active=next.curves.Select(c=>c.Guard).ToHashSet();
-            var pinned=Enumerable.Range(0,next.mesh!.Count).Select(next.mesh.Boundary).ToArray();
-            foreach (var pin in next.initialPins)
-                if (active.Contains(pin.Segment.Curve)) pinned[pin.Vertex]=true;
-            next.energy=new(next.mesh,pinned,step,token,prior);
-            if (correctedMetric) next.metric=new(next.mesh,next.energy,step);
-        }
+        if (guard>=0) next.RebuildPins(token);
         next.Solve(null,default,limit,token);
         next.RememberConfiguration();
         return next;
+    }
+
+    private void RebuildPins(CancellationToken token)
+    {
+        EnsureDomain(token);
+        var active=curves.Select(c=>c.Guard).ToHashSet();
+        var pinned=Enumerable.Range(0,mesh!.Count).Select(mesh.Boundary).ToArray();
+        foreach (var pin in initialPins)
+            if (active.Contains(pin.Segment.Curve)) pinned[pin.Vertex]=true;
+        energy=new(mesh,pinned,step,token,prior);
+        if (correctedMetric) metric=new(mesh,energy,step);
     }
 
     public BezierSession AsProtection(int id,Cubic[] path,CancellationToken token)
@@ -398,8 +401,32 @@ public sealed class BezierSession
         if (curves[id].Protection) throw new ArgumentException("Already protected.");
         next.ProtectPreview(path,token);
         next.curves[id]=next.curves[^1];
+        next.curves[id].BeforeProtection=curves[id].Copy();
         next.curves.RemoveAt(next.curves.Count-1);
         return next;
+    }
+
+    public (BezierSession Session,bool Restored) AsBinding(int id,CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var locked=curves[id];
+        if (!locked.Protection) throw new ArgumentException("Already bound.");
+        var next=Fork(false);
+        // A direct round trip can reuse the exact original sampling and target.
+        // After another deformation, capture the visible trace against the current map.
+        bool restore=locked.BeforeProtection!=null &&
+            (locked.Frame==Current || Current.Identity && locked.Frame?.Identity==true);
+        if (restore) next.curves[id]=locked.BeforeProtection!.Copy();
+        else
+        {
+            next.Bind(locked.Path,token:token);
+            next.curves[id]=next.curves[^1];
+            next.curves.RemoveAt(next.curves.Count-1);
+            next.curves[id].Radius=locked.BeforeProtection?.Radius;
+            if (locked.Guard>=0) next.RebuildPins(token);
+        }
+        next.RememberConfiguration();
+        return (next,restore);
     }
 
     private Mapping Solve(Binding? edited,Request request,double limit,CancellationToken token)

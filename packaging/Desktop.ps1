@@ -1,6 +1,7 @@
 # Build an internal offline acceptance kit. Run from a fresh PowerShell process.
 param(
     [ValidatePattern('^M[0-9]+(?:[.][0-9]+)*$')][string]$Version='M9.3.1',
+    [string]$CompanionDll,
     [string]$Feed='build/M9_3_1/feed',
     [string]$Lgpl="$env:ProgramFiles\Git\mingw64\share\licenses\xz\COPYING.LGPLv2.1"
 )
@@ -35,10 +36,24 @@ $flags=@('-r','win-x64','-m:1','--artifacts-path',"$out/obj",'-p:RuntimeFramewor
 $flags += "-p:Version=0.5.0-$Version"
 dotnet restore managed/EditorTests --source "$out/feed" @flags
 if ($LASTEXITCODE) {throw 'Offline restore failed'}
+function Get-EditorBuildNumber([string]$path) {
+    $product=[Diagnostics.FileVersionInfo]::GetVersionInfo((Resolve-Path -LiteralPath $path).Path).ProductVersion
+    if ($product -notmatch ('^'+[regex]::Escape("0.5.0-$Version")+'\+build\.(\d+)(?:\.|$)')) {
+        throw "Expected a numbered 0.5.0-$Version editor, found $product"
+    }
+    return $Matches[1]
+}
+# The companion, portable package and its acceptance runner are variants of one editor build.
+$number=if ($CompanionDll) {Get-EditorBuildNumber $CompanionDll}
 foreach ($target in 'Desktop','EditorTests') {
     $dir=if ($target -eq 'Desktop') {$app} else {"$out/runner"}
-    dotnet publish "managed/$target" -c Release --no-restore -o $dir @flags
+    $stamp=@()
+    if ($number) { $stamp+="-p:CurveWarpBuildNumber=$number" }
+    dotnet publish "managed/$target/CurveWarp.$target.csproj" -c Release --no-restore -o $dir @flags @stamp
     if ($LASTEXITCODE) {throw "Publish failed for $target"}
+    $published=Get-EditorBuildNumber "$dir/CurveWarp.Desktop.dll"
+    if ($number -and $number -ne $published) {throw "Unexpected build number for $target"}
+    $number=$published
 }
 foreach ($dll in 'CurveWarp.Engine','CurveWarp.Editing','CurveWarp.Desktop','CSparse') {
     if ((Get-FileHash "$app/$dll.dll").Hash -ne (Get-FileHash "$out/runner/$dll.dll").Hash) {

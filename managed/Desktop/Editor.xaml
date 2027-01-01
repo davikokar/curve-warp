@@ -29,28 +29,38 @@
        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Plate" Property="Background" Value="#365A78"/></Trigger>
        <Trigger Property="IsPressed" Value="True"><Setter TargetName="Plate" Property="Background" Value="#126094"/></Trigger>
        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Plate" Property="Opacity" Value=".38"/></Trigger>
+       <Trigger Property="Tag" Value="ActiveTool">
+        <Setter TargetName="Plate" Property="Opacity" Value="1"/>
+        <Setter TargetName="Plate" Property="Background" Value="#22648A"/>
+       </Trigger>
       </ControlTemplate.Triggers>
      </ControlTemplate>
     </Setter.Value>
    </Setter>
   </Style>
+  <Style x:Key="PanelTool" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="Padding" Value="4"/>
+   <Setter Property="Height" Value="36"/>
+   <Setter Property="Margin" Value="2"/>
+   <Setter Property="Background" Value="#303338"/>
+   <Setter Property="ToolTipService.ShowOnDisabled" Value="True"/>
+   <Setter Property="ToolTipService.InitialShowDelay" Value="350"/>
+  </Style>
+  <Style x:Key="ViewTool" TargetType="Button" BasedOn="{StaticResource PanelTool}">
+   <Setter Property="Padding" Value="2"/>
+   <Setter Property="Height" Value="32"/>
+  </Style>
+  <Style x:Key="LineIcon" TargetType="Path">
+   <Setter Property="Stroke" Value="#F1F4F7"/>
+   <Setter Property="StrokeThickness" Value="2"/>
+   <Setter Property="StrokeStartLineCap" Value="Round"/>
+   <Setter Property="StrokeEndLineCap" Value="Round"/>
+  </Style>
  </Window.Resources>
  <Grid>
  <DockPanel x:Name="Workspace" Background="#25272A">
-  <DockPanel DockPanel.Dock="Top" Margin="9,7">
-   <Button x:Name="OpenPhoto" Content="Open photo…" Click="Open"/>
-   <Button x:Name="OpenSession" Content="Open session…" Click="LoadSession"/>
-   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-    <Button x:Name="ReturnToHost" Visibility="Collapsed" Content="Cancel" Click="CloseInspection" ToolTip="Return to Photoshop without changes (Esc)"/>
-    <Button x:Name="FitButton" Content="Fit" Click="Fit"/>
-    <Button x:Name="ActualButton" Content="100%" Click="Actual"/>
-    <Button x:Name="Overlays" Content="Overlays on" Width="110" Click="Toggle"/>
-    <Button x:Name="OriginalButton" Content="Hold to see original" Width="155" PreviewMouseLeftButtonDown="Compare" PreviewMouseLeftButtonUp="Compare" LostMouseCapture="EndCompare"/>
-   </StackPanel>
-   <Button x:Name="ColorButton" DockPanel.Dock="Right" Content="ICC on" Width="70" Padding="4,5" IsEnabled="False" ToolTipService.ShowOnDisabled="True" ToolTip="Apply ICC profiles to the display only."/>
-   <TextBlock x:Name="ComparisonHint" Visibility="Collapsed" Margin="14,0" VerticalAlignment="Center" Foreground="Gold" TextTrimming="CharacterEllipsis"/>
-   <TextBlock x:Name="Metadata" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Margin="14,0" VerticalAlignment="Center" Foreground="#B8BEC6" TextTrimming="CharacterEllipsis"/>
-  </DockPanel>
+  <StackPanel x:Name="HeaderActions" DockPanel.Dock="Top" HorizontalAlignment="Right" Margin="9,0" Orientation="Horizontal">
+  </StackPanel>
   <WrapPanel x:Name="DiagnosticTools" DockPanel.Dock="Top" Visibility="Collapsed" Background="#36312B" Margin="10,0,10,5">
    <CheckBox x:Name="Disposable" Foreground="White" VerticalAlignment="Center" Margin="10,4"
      Content="Disposable RGB8 copy" ToolTip="I confirm this document is a disposable single-background test copy."/>
@@ -62,90 +72,431 @@
    </StackPanel>
    <TextBlock Margin="8,4" VerticalAlignment="Center" Foreground="Gold" Text="Writes to Photoshop. Discards preview edits."/>
   </WrapPanel>
-  <DockPanel DockPanel.Dock="Bottom" Margin="13,8">
-   <Button x:Name="HelpButton" DockPanel.Dock="Right" Content="Shortcuts · F1" Padding="7,0" Margin="4,0,0,0" Click="ToggleShortcuts"/>
-   <TextBlock x:Name="Zoom" DockPanel.Dock="Right" Margin="12,0"/>
-   <TextBlock x:Name="DetailStatus" DockPanel.Dock="Right" Width="102" TextAlignment="Right" Foreground="#92D9C2" Margin="4,0"/>
-   <TextBlock x:Name="Accuracy" DockPanel.Dock="Right" Foreground="Gold" Margin="8,0"/>
-   <TextBlock x:Name="Status" TextTrimming="CharacterEllipsis" ToolTipService.ShowDuration="60000" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Text="Open a photo or a transparent PNG or TIFF to start. This preview editor never writes to the file."/>
-  </DockPanel>
+  <StackPanel x:Name="Footer" DockPanel.Dock="Bottom" Margin="13,4,13,6">
+   <DockPanel>
+    <TextBlock x:Name="DetailStatus" DockPanel.Dock="Right" Width="102" TextAlignment="Right" Foreground="#92D9C2" Margin="4,0"/>
+    <TextBlock x:Name="Accuracy" DockPanel.Dock="Right" Foreground="Gold" Margin="8,0"/>
+    <TextBlock x:Name="Status" TextTrimming="CharacterEllipsis" ToolTipService.ShowDuration="60000" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Text="Drag a photo or a .curvewarp session onto the canvas. This preview editor never writes to the file."/>
+   </DockPanel>
+   <DockPanel Margin="0,4,0,0">
+    <Button x:Name="CancelOperation" Visibility="Collapsed" Background="#196A92" Padding="10,0" Margin="3,0" Click="Cancel"/>
+    <Grid>
+     <TextBlock x:Name="ComparisonHint" Visibility="Collapsed" TextAlignment="Right" VerticalAlignment="Center" Foreground="Gold" TextTrimming="CharacterEllipsis"/>
+     <TextBlock x:Name="Metadata" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" TextAlignment="Right" VerticalAlignment="Center" Foreground="#B8BEC6" TextTrimming="CharacterEllipsis"/>
+    </Grid>
+   </DockPanel>
+  </StackPanel>
   <DockPanel x:Name="EditingTools" DockPanel.Dock="Left" Margin="6" LastChildFill="False">
-   <StackPanel DockPanel.Dock="Bottom">
+   <DockPanel.Resources>
+    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+     <Setter Property="Height" Value="27"/>
+     <Setter Property="Padding" Value="12,3"/>
+     <Setter Property="Margin" Value="3,2"/>
+    </Style>
+   </DockPanel.Resources>
+   <StackPanel x:Name="HostActions" DockPanel.Dock="Bottom">
+    <Button x:Name="ReturnToHost" Visibility="Collapsed" Content="Cancel" Click="CloseInspection" ToolTip="Return to Photoshop without changes (Esc)"/>
     <Button x:Name="HostApply" MinWidth="122" Background="#196A92" Visibility="Collapsed" Content="Apply" IsEnabled="False"
       ToolTipService.ShowOnDisabled="True" ToolTip="Preview only. This build cannot send edits to Photoshop."/>
-    <Button x:Name="ResetAll" Content="Reset all" Click="ResetSession" ToolTip="Clear all curves and corrections (undoable)"/>
-    <Button x:Name="SaveSession" Content="Save session…" Click="StoreSession" ToolTipService.ShowOnDisabled="True"/>
-    <Button x:Name="ClosePhoto" Content="Close photo…" Click="CancelSession" ToolTip="Close this photo and its editing session"/>
-    <Button x:Name="ApplyPreview" Content="Export preview PNG…" Click="ExportPreview" ToolTipService.ShowOnDisabled="True"/>
-    <Button x:Name="FullExport" Content="Export full resolution…" Click="ExportFull" ToolTipService.ShowOnDisabled="True" Background="#196A92"/>
+    <Button x:Name="HostAbout" Visibility="Collapsed" Content="About" Click="ShowAbout"/>
    </StackPanel>
    <StackPanel DockPanel.Dock="Top">
-   <Button x:Name="Draw" Content="Draw" Click="Start"/>
-   <Button x:Name="Finish" Content="Finish" Click="Complete"/>
-   <Button x:Name="Discard" Content="Cancel edit" Click="Cancel"/>
-   <Button x:Name="Undo" ToolTipService.ShowOnDisabled="True" Content="Undo" Click="Revert"/>
-   <Button x:Name="Redo" ToolTipService.ShowOnDisabled="True" Content="Redo" Click="Repeat"/>
-   <Button x:Name="Sources" Content="Sources" Click="ToggleSources" ToolTip="Show or hide dashed source curves"/>
-    <Button x:Name="GridButton" Content="Grid" Click="ToggleGrid" ToolTip="Show or hide the deformation grid"/>
+    <Border x:Name="FilePanel" Margin="3,0,3,5" BorderThickness="1" BorderBrush="#494C51" Background="#303338" CornerRadius="4">
+     <StackPanel>
+      <TextBlock Text="File" FontWeight="SemiBold" Padding="9,4" Background="#393C40"/>
+      <StackPanel x:Name="FileCommands" Margin="3">
+       <StackPanel.Resources>
+        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+         <Setter Property="Height" Value="25"/>
+         <Setter Property="Padding" Value="5,2"/>
+         <Setter Property="Margin" Value="1"/>
+        </Style>
+       </StackPanel.Resources>
+       <Button x:Name="OpenPhoto" Content="Open photo…" Click="Open"/>
+       <Button x:Name="OpenSession" Content="Open session…" Click="LoadSession"/>
+       <Button x:Name="SaveSession" Content="Save session…" Click="StoreSession" ToolTipService.ShowOnDisabled="True"/>
+       <Button x:Name="ClosePhoto" Content="Close photo…" Click="CancelSession" ToolTip="Close this photo and its editing session"/>
+       <Button x:Name="ApplyPreview" Content="Export preview PNG…" Click="ExportPreview" ToolTipService.ShowOnDisabled="True"/>
+       <Button x:Name="FullExport" Content="Export full resolution…" Click="ExportFull" ToolTipService.ShowOnDisabled="True" Background="#196A92"/>
+       <Button x:Name="FileAbout" Content="About" Click="ShowAbout"/>
+      </StackPanel>
+     </StackPanel>
+    </Border>
+   <Border Margin="3,0,3,5" BorderThickness="1" BorderBrush="#494C51" Background="#303338" CornerRadius="4">
+    <StackPanel>
+     <TextBlock Text="Drawing" FontWeight="SemiBold" Padding="9,4" Background="#393C40"/>
+     <UniformGrid Columns="3" Margin="3" MinWidth="120">
+      <Button x:Name="Draw" Style="{StaticResource PanelTool}" AutomationProperties.Name="Draw line" Click="Start">
+       <Canvas Width="24" Height="24">
+        <Path Style="{StaticResource LineIcon}" Data="M3,21 L21,3"/>
+       </Canvas>
+      </Button>
+      <Button x:Name="DrawProtection" Style="{StaticResource PanelTool}" Click="Start"
+              AutomationProperties.Name="Draw protection" ToolTip="Draw protection · Lock the line in place when you finish.">
+       <Canvas Width="24" Height="24">
+        <Path Style="{StaticResource LineIcon}" Data="M2,20 L20,2"/>
+        <Path Style="{StaticResource LineIcon}" Data="M14,14 V12 A3,3 0 0 1 20,12 V14"/>
+        <Rectangle Canvas.Left="11.5" Canvas.Top="14" Width="11" Height="8.5" RadiusX="1.5" RadiusY="1.5" Fill="#F1F4F7"/>
+        <Path Stroke="#303338" StrokeThickness="2" Data="M17,17 L17,20"/>
+       </Canvas>
+      </Button>
+      <Button x:Name="SelectTool" Style="{StaticResource PanelTool}" Click="SelectMode"
+              AutomationProperties.Name="Select">
+       <Canvas Width="24" Height="24">
+        <Path Fill="#F1F4F7" Stroke="#17191C" StrokeThickness="1.2" StrokeLineJoin="Round"
+              Data="M5,1 L5,20 L10,15 L14,23 L18,21 L14,13 L21,13 Z"/>
+       </Canvas>
+      </Button>
+     </UniformGrid>
+    </StackPanel>
+   </Border>
+   <Border Margin="3,0,3,5" BorderThickness="1" BorderBrush="#494C51" Background="#303338" CornerRadius="4">
+    <StackPanel>
+     <DockPanel x:Name="ViewHeader" Background="#393C40">
+      <Button x:Name="ColorButton" DockPanel.Dock="Right" Content="ICC on" Width="66" Height="24"
+              Margin="2" Padding="4,1" Background="#25272A" IsEnabled="False"
+              ToolTipService.ShowOnDisabled="True" ToolTip="Apply ICC profiles to the display only."/>
+      <TextBlock Text="View" FontWeight="SemiBold" Padding="9,4" VerticalAlignment="Center"/>
+     </DockPanel>
+     <UniformGrid x:Name="ViewTools" Columns="4" Margin="3" MinWidth="132">
+      <Button x:Name="Sources" Style="{StaticResource ViewTool}" Click="ToggleSources"
+              AutomationProperties.Name="Sources" ToolTip="Sources · Show or hide dashed curves at their original positions.">
+       <Canvas Width="22" Height="22">
+        <Path Style="{StaticResource LineIcon}" StrokeDashArray="1.25,2" Data="M3,18 C4,2 18,20 19,4"/>
+        <Rectangle Canvas.Left="1" Canvas.Top="16" Width="5" Height="5" Fill="#F1F4F7"/>
+        <Rectangle Canvas.Left="16" Canvas.Top="1" Width="5" Height="5" Fill="#F1F4F7"/>
+       </Canvas>
+      </Button>
+      <Button x:Name="GridButton" Style="{StaticResource ViewTool}" Click="ToggleGrid"
+              AutomationProperties.Name="Grid" ToolTip="Grid · Show or hide the deformation grid.">
+       <Canvas Width="22" Height="22">
+        <Path Style="{StaticResource LineIcon}" StrokeThickness="1.5" StrokeLineJoin="Round"
+              Data="M2,2 H20 V20 H2 Z M8,2 V20 M14,2 V20 M2,8 H20 M2,14 H20"/>
+       </Canvas>
+      </Button>
+      <Button x:Name="Overlays" Style="{StaticResource ViewTool}" Click="Toggle" AutomationProperties.Name="Overlays">
+       <Canvas Width="22" Height="22">
+        <Path Style="{StaticResource LineIcon}" StrokeThickness="1.65" StrokeLineJoin="Round"
+              Data="M1.5,6.5 L11,1.5 L20.5,6.5 L11,11.5 Z M1.5,11 L11,16 L20.5,11 M1.5,15.5 L11,20.5 L20.5,15.5"/>
+       </Canvas>
+      </Button>
+      <Button x:Name="OriginalButton" Style="{StaticResource ViewTool}" AutomationProperties.Name="Hold to see original"
+              PreviewMouseLeftButtonDown="Compare" PreviewMouseLeftButtonUp="Compare" LostMouseCapture="EndCompare">
+       <Canvas Width="22" Height="22">
+        <Rectangle Canvas.Left="1.5" Canvas.Top="3" Width="19" Height="16" RadiusX="2" RadiusY="2"
+                   Stroke="#F1F4F7" StrokeThickness="1.6"/>
+        <Ellipse Canvas.Left="5" Canvas.Top="6" Width="4" Height="4" Fill="#F1F4F7"/>
+        <Path Style="{StaticResource LineIcon}" StrokeThickness="1.6" StrokeLineJoin="Round"
+              Data="M2,16 L7,12 L10,15 L15,9 L20,15"/>
+       </Canvas>
+      </Button>
+     </UniformGrid>
+    </StackPanel>
+   </Border>
+   <Border Margin="3,0,3,5" BorderThickness="1" BorderBrush="#494C51" Background="#303338" CornerRadius="4">
+    <StackPanel x:Name="ZoomPanel">
+     <TextBlock x:Name="ZoomHeader" FontWeight="SemiBold" Padding="9,4" Background="#393C40"
+                VerticalAlignment="Center">Zoom <Run x:Name="Zoom" FontWeight="Normal"/></TextBlock>
+     <UniformGrid x:Name="ZoomTools" Columns="3" Margin="3">
+      <Button x:Name="FitButton" Style="{StaticResource ViewTool}" Click="Fit" AutomationProperties.Name="Fit to window">
+       <Canvas Width="24" Height="24">
+        <Path Style="{StaticResource LineIcon}" StrokeThickness="1.8" StrokeLineJoin="Round"
+              Data="M2,8 V3 H7 M17,3 H22 V8 M22,16 V21 H17 M7,21 H2 V16"/>
+        <Rectangle Canvas.Left="6" Canvas.Top="8" Width="12" Height="8" RadiusX="1" RadiusY="1"
+                   Stroke="#F1F4F7" StrokeThickness="1.5"/>
+       </Canvas>
+      </Button>
+      <Button x:Name="ActualButton" Style="{StaticResource ViewTool}" Click="Actual" AutomationProperties.Name="100% · Actual pixels">
+       <Canvas Width="24" Height="24">
+        <Ellipse Canvas.Left="1" Canvas.Top="1" Width="17.5" Height="17.5" Stroke="#F1F4F7" StrokeThickness="1.7"/>
+        <Path Style="{StaticResource LineIcon}" StrokeThickness="2.5" Data="M16,16 L22,22"/>
+        <Path Style="{StaticResource LineIcon}" StrokeThickness="1.45" StrokeLineJoin="Round"
+              Data="M4.5,8 L6.5,6.5 V13 M11.5,8 L13.5,6.5 V13"/>
+        <Path Style="{StaticResource LineIcon}" StrokeThickness="1.6" Data="M9.4,8.4 h0.1 M9.4,11.7 h0.1"/>
+       </Canvas>
+      </Button>
+      <Button x:Name="ZoomSelection" Style="{StaticResource ViewTool}" Click="ZoomCurve" AutomationProperties.Name="Zoom to curve">
+       <Canvas Width="24" Height="24">
+        <Ellipse Canvas.Left="1" Canvas.Top="1" Width="17.5" Height="17.5" Stroke="#F1F4F7" StrokeThickness="1.7"/>
+        <Path Style="{StaticResource LineIcon}" StrokeThickness="2.5" Data="M16,16 L22,22"/>
+        <Path Style="{StaticResource LineIcon}" StrokeThickness="1.6" Data="M5,13 C6,4 13,15 14,6"/>
+        <Rectangle Canvas.Left="3.5" Canvas.Top="11.5" Width="3.5" Height="3.5" Fill="#F1F4F7"/>
+        <Rectangle Canvas.Left="12.5" Canvas.Top="4.5" Width="3.5" Height="3.5" Fill="#F1F4F7"/>
+       </Canvas>
+      </Button>
+     </UniformGrid>
+    </StackPanel>
+   </Border>
+   <Border Margin="3,0,3,5" BorderThickness="1" BorderBrush="#494C51" Background="#303338" CornerRadius="4">
+    <StackPanel>
+     <TextBlock Text="Edit" FontWeight="SemiBold" Padding="9,4" Background="#393C40"/>
+     <UniformGrid x:Name="EditTools" Columns="2" Margin="3">
+      <Button x:Name="Undo" Style="{StaticResource ViewTool}" AutomationProperties.Name="Undo" Click="Revert">
+       <Canvas Width="24" Height="24">
+        <Path Style="{StaticResource LineIcon}" StrokeLineJoin="Round"
+              Data="M9,3 L3,9 L9,15 M3,9 H14 C19,9 21,12 21,16 C21,19 19,21 15,21 H11"/>
+       </Canvas>
+      </Button>
+      <Button x:Name="Redo" Style="{StaticResource ViewTool}" AutomationProperties.Name="Redo" Click="Repeat">
+       <Canvas Width="24" Height="24">
+        <Path Style="{StaticResource LineIcon}" StrokeLineJoin="Round"
+              Data="M15,3 L21,9 L15,15 M21,9 H10 C5,9 3,12 3,16 C3,19 5,21 9,21 H13"/>
+       </Canvas>
+      </Button>
+     </UniformGrid>
+    </StackPanel>
+   </Border>
    </StackPanel>
   </DockPanel>
   <Grid x:Name="CurveTools" DockPanel.Dock="Right" Width="212" Margin="10,4">
    <Grid.RowDefinitions>
+    <RowDefinition Height="*"/>
     <RowDefinition Height="Auto"/>
-    <RowDefinition Height="*" MinHeight="108"/>
-    <RowDefinition Height="1.65*" MaxHeight="285"/>
    </Grid.RowDefinitions>
-   <ScrollViewer x:Name="PropertiesScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto"
-                 HorizontalScrollBarVisibility="Disabled" Focusable="False">
-   <StackPanel>
-    <TextBlock Text="Properties" Margin="4,10,4,4" FontWeight="SemiBold"/>
-    <TextBlock Text="Influence radius · original px" Margin="4,0,4,4" Foreground="#B8BEC6"/>
-    <DockPanel x:Name="InfluenceControls">
-     <Button DockPanel.Dock="Right" x:Name="FullRadius" Content="Full" Click="ClearRadius" ToolTip="Restore full-photo influence"/>
-     <Button DockPanel.Dock="Right" x:Name="SetRadius" Content="Set" Click="CommitRadius"/>
-     <TextBox x:Name="Radius" Margin="3" Padding="5,0" VerticalContentAlignment="Center" TextChanged="RadiusChanged"
-       ToolTip="Enter a positive number in original pixels. Enter to set, Esc to revert."
-       Background="#1E2022" Foreground="White" CaretBrush="White" BorderBrush="#62666C"/>
-    </DockPanel>
-    <TextBlock Text="Straighten" Margin="4,14,0,5" FontWeight="SemiBold"/>
-    <StackPanel x:Name="Directions">
-     <Button Content="Best fit" Click="Straighten" Tag="BestFit"/>
-     <UniformGrid Columns="2">
-      <Button Content="Horizontal" Click="Straighten" Tag="Horizontal" Padding="3,7"/>
-      <Button Content="Vertical" Click="Straighten" Tag="Vertical"/>
-     </UniformGrid>
-    </StackPanel>
-    <Button x:Name="TwoPoints" Content="Two references…" Click="ReferenceCommand"/>
-    <Button x:Name="ZoomSelection" Content="Zoom to curve" Click="ZoomCurve"/>
-    <TextBlock Margin="4,10" Foreground="#B8BEC6" TextWrapping="Wrap"
-      Text="Right-click a line or anchor to edit.&#10;Wheel to zoom · Space-drag to pan"/>
+   <Border x:Name="CurvesPanel" BorderThickness="1" BorderBrush="#494C51" Background="#303338" CornerRadius="4">
+    <Grid>
+     <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="*"/>
+      <RowDefinition Height="Auto"/>
+     </Grid.RowDefinitions>
+     <TextBlock Text="Curves" FontWeight="SemiBold" Padding="9,4" Background="#393C40"
+                ToolTip="Right-click for curve commands.">
+      <TextBlock.ContextMenu>
+       <ContextMenu>
+        <MenuItem x:Name="ResetAll" Header="Reset all" Click="ResetSession"
+                  ToolTip="Clear all curves and corrections (undoable)"/>
+       </ContextMenu>
+      </TextBlock.ContextMenu>
+     </TextBlock>
+     <ScrollViewer x:Name="CurveScroll" Grid.Row="1" Margin="3" Background="#1E2022" Focusable="False"
+                   VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel>
+     <ListBox x:Name="List" Foreground="White" BorderThickness="0" SelectionChanged="SelectFeature">
+      <!-- Keep the scroll area active and dark while editing the rows is disabled. -->
+      <ListBox.Template>
+       <ControlTemplate TargetType="ListBox">
+        <ItemsPresenter/>
+       </ControlTemplate>
+      </ListBox.Template>
+      <ListBox.ItemContainerStyle>
+       <Style TargetType="ListBoxItem">
+        <Setter Property="Foreground" Value="White"/>
+        <EventSetter Event="MouseEnter" Handler="EnterCurveRow"/>
+        <EventSetter Event="MouseLeave" Handler="LeaveCurveRow"/>
+        <Setter Property="Template">
+         <Setter.Value>
+          <ControlTemplate TargetType="ListBoxItem">
+           <Border x:Name="Row" Background="Transparent" BorderThickness="1.5" BorderBrush="Transparent"
+                   CornerRadius="3" Padding="1,0,5,0" Margin="2,1">
+            <DockPanel>
+             <Button x:Name="Eye" Click="ShowOrHide" Width="28" Height="26" Margin="0"
+                     Background="Transparent" Padding="0" Focusable="False"
+                     AutomationProperties.Name="Hide curve" ToolTip="Hide curve · The correction stays active.">
+              <Canvas Width="20" Height="18">
+               <Path Stroke="White" StrokeThickness="1.6" StrokeLineJoin="Round"
+                     Data="M1,9 Q10,-3 19,9 Q10,21 1,9 Z"/>
+               <Ellipse x:Name="Pupil" Canvas.Left="7" Canvas.Top="6" Width="6" Height="6" Fill="White"/>
+               <Path x:Name="Slash" Visibility="Collapsed" Stroke="White" StrokeThickness="2"
+                     StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M3,2 L17,16"/>
+              </Canvas>
+             </Button>
+             <Button x:Name="CurveLock" Click="ToggleProtection" Width="27" Height="26" Margin="0,0,4,0"
+                     Background="Transparent" Padding="0" Focusable="False"
+                     AutomationProperties.Name="Protect curve" ToolTip="Lock · Protect this curve at its current position.">
+              <Canvas Width="20" Height="20">
+               <Path x:Name="BrokenLink" Visibility="Collapsed" Stroke="Cyan" StrokeThickness="1.8" StrokeLineJoin="Round" StrokeEndLineCap="Round"
+                     Data="M7,9 L4,12 A3.5,3.5 0 0 0 9,17 L12,14 M8,6 L11,3 A3.5,3.5 0 0 1 16,8 L13,11 M3,4 L6,7 M14,13 L17,16"/>
+               <Path x:Name="Shackle" Stroke="White" StrokeThickness="1.8" StrokeEndLineCap="Round"
+                     Data="M7,9 V6 A4,4 0 0 1 15,6 V6.5"/>
+               <Rectangle x:Name="LockBody" Canvas.Left="4" Canvas.Top="9" Width="12" Height="9"
+                          RadiusX="1.5" RadiusY="1.5" StrokeThickness="1.5" Stroke="White"/>
+               <Path x:Name="Keyhole" Stroke="White" StrokeThickness="2" Data="M10,12 V15"/>
+              </Canvas>
+             </Button>
+             <Button x:Name="CurveBin" DockPanel.Dock="Right" Click="DeleteCurve" Width="27" Height="26" Margin="0"
+                     Background="Transparent" Padding="0" Focusable="False"
+                     AutomationProperties.Name="Delete curve" ToolTip="Delete this curve…">
+              <Canvas Width="20" Height="20">
+               <Path Stroke="White" StrokeThickness="1.5" StrokeLineJoin="Round"
+                     StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                     Data="M2.5,5 H17.5 M7,5 V2.5 H13 V5 M4.5,5 L5.5,17.5 H14.5 L15.5,5 M8,8 V14.5 M12,8 V14.5"/>
+              </Canvas>
+             </Button>
+             <Grid>
+              <TextBlock x:Name="Label" VerticalAlignment="Center" Text="{TemplateBinding Content}"
+                         Background="Transparent" TextTrimming="CharacterEllipsis" MouseLeftButtonDown="NamePressed"
+                         ToolTipService.InitialShowDelay="400"/>
+              <TextBox x:Name="CurveName" Visibility="Collapsed" VerticalContentAlignment="Center"
+                       Background="#15181B" Foreground="White" CaretBrush="White" BorderBrush="#79BCE6"
+                       Padding="2,0" AutomationProperties.Name="Curve name" LostKeyboardFocus="NameLostFocus"/>
+             </Grid>
+            </DockPanel>
+           </Border>
+           <ControlTemplate.Triggers>
+            <DataTrigger Binding="{Binding Protected}" Value="True">
+             <Setter TargetName="Shackle" Property="Data" Value="M6,9 V6 A4,4 0 0 1 14,6 V9"/>
+             <Setter TargetName="LockBody" Property="Fill" Value="White"/>
+             <Setter TargetName="Keyhole" Property="Stroke" Value="#25272A"/>
+             <Setter TargetName="CurveLock" Property="ToolTip" Value="Unbind · Remove protection and its effect on the photo. Keep the trace."/>
+             <Setter TargetName="CurveLock" Property="AutomationProperties.Name" Value="Unbind protected curve"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Unbound}" Value="True">
+             <Setter TargetName="Shackle" Property="Visibility" Value="Collapsed"/>
+             <Setter TargetName="LockBody" Property="Visibility" Value="Collapsed"/>
+             <Setter TargetName="Keyhole" Property="Visibility" Value="Collapsed"/>
+             <Setter TargetName="BrokenLink" Property="Visibility" Value="Visible"/>
+             <Setter TargetName="CurveLock" Property="ToolTip" Value="Bind · Capture the trace on the current photo."/>
+             <Setter TargetName="CurveLock" Property="AutomationProperties.Name" Value="Bind unbound curve"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Visible}" Value="False">
+             <Setter TargetName="Pupil" Property="Visibility" Value="Collapsed"/>
+             <Setter TargetName="Slash" Property="Visibility" Value="Visible"/>
+             <Setter TargetName="Eye" Property="ToolTip" Value="Show curve"/>
+             <Setter TargetName="Eye" Property="AutomationProperties.Name" Value="Show curve"/>
+             <Setter TargetName="Label" Property="Opacity" Value=".65"/>
+            </DataTrigger>
+            <Trigger Property="Tag" Value="Hover">
+             <Setter TargetName="Row" Property="BorderBrush" Value="White"/>
+             <Setter TargetName="Row" Property="Background" Value="#414950"/>
+            </Trigger>
+            <Trigger Property="IsSelected" Value="True">
+             <Setter TargetName="Row" Property="Background" Value="#22648A"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+             <Setter TargetName="Row" Property="Opacity" Value=".8"/>
+            </Trigger>
+           </ControlTemplate.Triggers>
+          </ControlTemplate>
+         </Setter.Value>
+        </Setter>
+       </Style>
+      </ListBox.ItemContainerStyle>
+     </ListBox>
+       <Border x:Name="DraftRow" Visibility="Collapsed" Margin="2,1" Height="29" Background="#22648A" CornerRadius="3">
+        <DockPanel Margin="32,0,0,0">
+         <Button x:Name="BindDraft" Click="Bind" Width="27" Height="26" Margin="0,0,4,0"
+                 Background="Transparent" Padding="0" Focusable="False"
+                 AutomationProperties.Name="Bind unbound curve" ToolTip="Bind · Capture the trace on the current photo.">
+          <Canvas Width="20" Height="20"><Path Stroke="Cyan" StrokeThickness="1.8" StrokeLineJoin="Round" StrokeEndLineCap="Round"
+                     Data="M7,9 L4,12 A3.5,3.5 0 0 0 9,17 L12,14 M8,6 L11,3 A3.5,3.5 0 0 1 16,8 L13,11 M3,4 L6,7 M14,13 L17,16"/></Canvas>
+         </Button>
+         <TextBlock x:Name="DraftLabel" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+        </DockPanel>
+       </Border>
+       <Border x:Name="DrawingRow" Visibility="Collapsed" Margin="2,1" Height="29"
+               Background="#243D49" CornerRadius="3" IsHitTestVisible="False">
+        <DockPanel Margin="9,0">
+         <Canvas Width="18" Height="18" Margin="0,0,8,0">
+          <Path Stroke="#82E4EF" StrokeThickness="1.6" StrokeDashArray="2,1.6" Data="M3,15 L16,2"/>
+          <Rectangle Canvas.Left="1" Canvas.Top="12" Width="5" Height="5" Fill="#82E4EF"/>
+         </Canvas>
+         <TextBlock Text="Drawing…" VerticalAlignment="Center" Foreground="#A7EDF5" FontStyle="Italic"/>
+        </DockPanel>
+       </Border>
+      </StackPanel>
+     </ScrollViewer>
+     <StackPanel x:Name="InfluenceControls" Grid.Row="2" Margin="3,5,3,3">
+      <StackPanel.Style>
+       <Style TargetType="StackPanel">
+        <Style.Triggers>
+         <Trigger Property="IsEnabled" Value="False">
+          <Setter Property="Opacity" Value="0.55"/>
+         </Trigger>
+        </Style.Triggers>
+       </Style>
+      </StackPanel.Style>
+      <TextBlock Text="Influence radius · original px" Margin="4,0,4,4" Foreground="#B8BEC6"/>
+      <DockPanel>
+       <Button DockPanel.Dock="Right" x:Name="FullRadius" Content="Full" Click="ClearRadius" ToolTip="Restore full-photo influence"/>
+       <Button DockPanel.Dock="Right" x:Name="SetRadius" Content="Set" Click="CommitRadius"/>
+       <TextBox x:Name="Radius" AutomationProperties.Name="Influence radius in original pixels" Margin="3" Padding="5,0" VerticalContentAlignment="Center" TextChanged="RadiusChanged"
+         ToolTip="Enter a positive number in original pixels. Enter to set, Esc to revert."
+         Background="#1E2022" Foreground="White" CaretBrush="White" BorderBrush="#62666C"/>
+      </DockPanel>
+     </StackPanel>
+    </Grid>
+   </Border>
+   <StackPanel Grid.Row="1">
+    <Border x:Name="StraightenPanel" Margin="0,6,0,0" BorderThickness="1" BorderBrush="#494C51" Background="#303338" CornerRadius="4">
+     <StackPanel>
+      <TextBlock Text="Straighten" FontWeight="SemiBold" Padding="9,4" Background="#393C40"/>
+      <Grid Margin="3">
+       <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="3*"/>
+        <ColumnDefinition Width="*"/>
+       </Grid.ColumnDefinitions>
+       <UniformGrid x:Name="Directions" Columns="3">
+        <Button x:Name="BestFitButton" Style="{StaticResource ViewTool}" Click="Straighten" Tag="BestFit"
+                AutomationProperties.Name="Best fit" ToolTip="Best fit · Straighten along the line that best fits the curve.">
+         <Canvas Width="24" Height="24">
+          <Path Style="{StaticResource LineIcon}" Data="M2,19 L22,5"/>
+          <Ellipse Canvas.Left="3" Canvas.Top="10" Width="3.5" Height="3.5" Fill="#F1F4F7"/>
+          <Ellipse Canvas.Left="9" Canvas.Top="16" Width="3.5" Height="3.5" Fill="#F1F4F7"/>
+          <Ellipse Canvas.Left="12" Canvas.Top="4" Width="3.5" Height="3.5" Fill="#F1F4F7"/>
+          <Ellipse Canvas.Left="18" Canvas.Top="11" Width="3.5" Height="3.5" Fill="#F1F4F7"/>
+         </Canvas>
+        </Button>
+        <Button x:Name="HorizontalButton" Style="{StaticResource ViewTool}" Click="Straighten" Tag="Horizontal"
+                AutomationProperties.Name="Horizontal" ToolTip="Horizontal · Straighten the curve to 0°.">
+         <Canvas Width="24" Height="24">
+          <Path Style="{StaticResource LineIcon}" Data="M2,12 H22"/>
+          <Path Style="{StaticResource LineIcon}" StrokeThickness="1.6" StrokeLineJoin="Round"
+                Data="M12,2 V8 M9,5 L12,8 L15,5 M12,22 V16 M9,19 L12,16 L15,19"/>
+         </Canvas>
+        </Button>
+        <Button x:Name="VerticalButton" Style="{StaticResource ViewTool}" Click="Straighten" Tag="Vertical"
+                AutomationProperties.Name="Vertical" ToolTip="Vertical · Straighten the curve to 90°.">
+         <Canvas Width="24" Height="24">
+          <Path Style="{StaticResource LineIcon}" Data="M12,2 V22"/>
+          <Path Style="{StaticResource LineIcon}" StrokeThickness="1.6" StrokeLineJoin="Round"
+                Data="M2,12 H8 M5,9 L8,12 L5,15 M22,12 H16 M19,9 L16,12 L19,15"/>
+         </Canvas>
+        </Button>
+       </UniformGrid>
+       <Button x:Name="TwoPoints" Grid.Column="1" Style="{StaticResource ViewTool}" Click="ReferenceCommand">
+        <Canvas Width="24" Height="24">
+         <Canvas x:Name="ReferenceIcon">
+          <Path Style="{StaticResource LineIcon}" Data="M2,20 L22,4"/>
+          <Ellipse Canvas.Left="3" Canvas.Top="13" Width="6.5" Height="6.5" Fill="#303338" Stroke="Cyan" StrokeThickness="1.8"/>
+          <Ellipse Canvas.Left="14.5" Canvas.Top="4.5" Width="6.5" Height="6.5" Fill="#303338" Stroke="Cyan" StrokeThickness="1.8"/>
+         </Canvas>
+         <Path x:Name="ConfirmReferencesIcon" Style="{StaticResource LineIcon}" Visibility="Collapsed"
+               StrokeLineJoin="Round" StrokeThickness="2.5" Data="M3,12 L9,18 L21,5"/>
+        </Canvas>
+       </Button>
+      </Grid>
+     </StackPanel>
+    </Border>
+    <Border x:Name="QualityPanel" Margin="0,6,0,0" BorderThickness="1" BorderBrush="#494C51" Background="#303338" CornerRadius="4">
+     <StackPanel x:Name="SamplingTools">
+      <TextBlock Text="Image Quality" FontWeight="SemiBold" Padding="9,4" Background="#393C40"/>
+      <CheckBox x:Name="AntiAlias" Content="Anti-alias" Foreground="White" IsChecked="True"
+                Margin="9,7,9,5" VerticalContentAlignment="Center"
+                ToolTip="Reduce moiré in compressed areas at 100% and above and in full-resolution exports."/>
+      <TextBlock Text="Interpolation" Foreground="#B8BEC6" Margin="9,0"/>
+      <ComboBox x:Name="MethodPicker" AutomationProperties.Name="Interpolation" MinHeight="25"
+                VerticalContentAlignment="Center" Margin="9,3,9,6"
+                ToolTip="Used at 100% and above and for full-resolution export. The fast preview stays bilinear."/>
+      <Button x:Name="Baseline" Content="Hold for bicubic" Padding="3,5" Margin="9,0,9,8"
+              ToolTipService.ShowOnDisabled="True"
+              PreviewMouseLeftButtonDown="ShowBaseline" PreviewMouseLeftButtonUp="HideBaseline" LostMouseCapture="HideBaseline"/>
+     </StackPanel>
+    </Border>
+    <Button x:Name="HelpButton" Content="Shortcuts · F1" Padding="7,6" Margin="0,6,0,0" Click="ToggleShortcuts"/>
    </StackPanel>
-   </ScrollViewer>
-   <StackPanel>
-    <Button x:Name="BindButton" Content="Bind curve" Background="#196A92" Click="Bind"/>
-    <Button x:Name="Guard" Content="Protect feature" Click="Protect" ToolTip="Keep the traced feature at its current position during later corrections."/>
-    <TextBlock Text="Curves" Margin="4,16,0,7" FontWeight="SemiBold"/>
-    <UniformGrid Columns="2">
-     <Button x:Name="VisibilityButton" Content="Hide" Click="ShowOrHide" ToolTip="Hidden curves still affect the photo"/>
-     <Button x:Name="ResetButton" Content="Reset" Click="ResetCurve" ToolTip="Keep this curve bound at its source"/>
-     <Button x:Name="UnbindButton" Content="Unbind" Click="UnbindCurve" ToolTip="Remove the constraint and edit its trace"/>
-     <Button x:Name="DeleteButton" Content="Delete" Click="DeleteCurve"/>
-    </UniformGrid>
-   </StackPanel>
-   <ListBox Grid.Row="1" x:Name="List" ScrollViewer.HorizontalScrollBarVisibility="Disabled" Background="#1E2022" Foreground="White" BorderThickness="0" SelectionChanged="SelectFeature" Margin="3"/>
   </Grid>
-  <StackPanel x:Name="SamplingTools" DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,3">
-   <CheckBox x:Name="AntiAlias" Content="Anti-alias" Foreground="White" IsChecked="True"
-     Margin="0,0,10,0" VerticalAlignment="Center" VerticalContentAlignment="Center"
-     ToolTip="Reduce moiré in compressed areas at 100% and above and in full-resolution exports."/>
-   <ComboBox x:Name="MethodPicker" Width="163" VerticalContentAlignment="Center" Margin="0,4,5,4"
-     ToolTip="Used at 100% and above and for full-resolution export. The fast preview stays bilinear."/>
-   <Button x:Name="Baseline" Content="Hold for bicubic" Width="128" Padding="3,5"
-     ToolTipService.ShowOnDisabled="True"
-     PreviewMouseLeftButtonDown="ShowBaseline" PreviewMouseLeftButtonUp="HideBaseline" LostMouseCapture="HideBaseline"/>
-  </StackPanel>
-  <local:Surface x:Name="Canvas" Focusable="True" ClipToBounds="True" UseLayoutRounding="True" MouseDown="Down"
-    MouseMove="Move" MouseUp="Up" MouseWheel="Wheel" LostMouseCapture="LostPointer" SizeChanged="Resize"/>
+  <Grid>
+   <local:Surface x:Name="Canvas" AllowDrop="True" DragEnter="FileDrag" DragOver="FileDrag"
+    DragLeave="FileDragLeave" Drop="FileDrop" Focusable="True" ClipToBounds="True" UseLayoutRounding="True" MouseDown="Down"
+    MouseMove="Move" MouseLeave="LeaveCanvas" MouseUp="Up" MouseWheel="Wheel" LostMouseCapture="LostPointer" SizeChanged="Resize"/>
+   <Border x:Name="DropHint" IsHitTestVisible="False" Visibility="Collapsed"
+           Background="#3022648A" BorderBrush="#69CDFF" BorderThickness="2">
+    <Border x:Name="DropLabel" HorizontalAlignment="Center" VerticalAlignment="Center" Background="#173F57" CornerRadius="5" Padding="18,10">
+     <TextBlock x:Name="DropText" FontSize="16" Foreground="White"/>
+    </Border>
+   </Border>
+  </Grid>
  </DockPanel>
  <Grid x:Name="HelpPanel" Visibility="Collapsed" Background="#99000000" KeyboardNavigation.TabNavigation="Cycle">
   <Border Width="624" VerticalAlignment="Center" Margin="16" Background="#303338" CornerRadius="8"
@@ -156,7 +507,7 @@
      <TextBlock FontSize="18" VerticalAlignment="Center" FontWeight="SemiBold" Text="Keyboard shortcuts"/>
     </DockPanel>
     <TextBlock DockPanel.Dock="Bottom" Margin="0,10,0,0" Foreground="#CED6DE" TextWrapping="Wrap"
-      Text="Use the wheel to zoom around the pointer. In the radius box, Enter accepts and Esc reverts. Ctrl+Z and Ctrl+Y edit the text while the box has focus."/>
+      Text="Hold Shift while drawing to snap to 45° increments. Use the wheel to zoom around the pointer. In the radius box, Enter accepts and Esc reverts. Ctrl+Z and Ctrl+Y edit the text while the box has focus."/>
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
      <ItemsControl x:Name="HelpRows">
       <ItemsControl.ItemTemplate>

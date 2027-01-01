@@ -22,7 +22,7 @@ public partial class Editor
         Canvas.Compare ? "Release the original comparison to apply the correction." :
         !Idle ? "Finish the current operation before applying." :
         Canvas.References!=null ? "Confirm the reference line with Enter or cancel with Esc." :
-        drawing && Canvas.First!=null ? "Finish the trace with Enter, then bind it or protect it." :
+        drawing && Canvas.First!=null ? "Press Enter to finish the trace." :
         Canvas.Draft!=null || Canvas.First!=null ? "Bind or protect the trace, or discard it with Esc." :
         State is not { Map.Identity:false } ? "Bind a curve and move or straighten its target to change the photo." :
         drawing ? "Finish drawing or press Esc before applying." : null;
@@ -40,7 +40,7 @@ public partial class Editor
         MethodPicker.ToolTip="Used at 100% and above and when applying to Photoshop. The fast preview stays bilinear.";
         AntiAlias.ToolTip="Reduce moiré at 100% and above and when applying to Photoshop.";
         HostApply.Click+=async (_,_)=>await ApplyToHost();
-        Refresh("Bind a curve and move its target to enable Apply. Discard returns without changes.");
+        Refresh("Choose Draw line, finish the line and move its target to enable Apply. Discard returns without changes.");
     }
 
     internal async Task ApplyToHost()

@@ -8,7 +8,12 @@ namespace CurveWarp.Desktop;
 
 public static class PhotoFile
 {
-    internal const string Filter="RGB photos and transparent PNG or TIFF|*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff";
+    private static readonly string[] Extensions=[".jpg",".jpeg",".png",".bmp",".tif",".tiff"];
+    internal static readonly string Filter="RGB photos and transparent PNG or TIFF|"+
+        string.Join(";",Extensions.Select(extension=>"*"+extension));
+
+    internal static bool SupportsPath(string path) =>
+        Extensions.Contains(Path.GetExtension(path),StringComparer.OrdinalIgnoreCase);
 
     public static Photo Load(string path,CancellationToken token=default)
     {

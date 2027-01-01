@@ -1,0 +1,12 @@
+<Window x:Class="CurveWarp.Desktop.AboutWindow" x:ClassModifier="internal"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="About Curve Warp" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+ ResizeMode="NoResize" SizeToContent="WidthAndHeight" Background="#25272A" Foreground="#ECEEF1">
+ <StackPanel Margin="24,20" MinWidth="280">
+  <TextBlock x:Name="Product" FontSize="20" FontWeight="SemiBold"/>
+  <TextBlock x:Name="Release" Margin="0,8,0,0" FontSize="14" Foreground="#CED6DE"/>
+  <Button Content="OK" Width="80" Height="28" Margin="0,22,0,0" HorizontalAlignment="Right"
+   IsDefault="True" IsCancel="True" Click="Dismiss"/>
+ </StackPanel>
+</Window>

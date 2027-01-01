@@ -8,4 +8,5 @@
     <InternalsVisibleTo Include="CurveWarp.EditorTests" />
     <ProjectReference Include="../Editing/CurveWarp.Editing.csproj" />
   </ItemGroup>
+  <Import Project="BuildNumber.targets" />
 </Project>

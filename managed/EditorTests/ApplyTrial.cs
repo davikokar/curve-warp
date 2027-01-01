@@ -62,11 +62,11 @@ internal static class ApplyTrial
         }
         async Task Bind(double y,bool protect)
         {
+            Press(protect ? window.DrawProtection : window.Draw);
             window.AddAnchor(new(w*.2,y));
             Check(!apply.IsEnabled && apply.ToolTip.ToString()!.Contains("trace"),"Unfinished trace explanation");
             window.AddAnchor(new(w*.8,y));
-            Press(window.Finish);
-            Press(protect ? window.Guard : window.BindButton);
+            Check(window.HandleShortcut(Key.Enter,0),"Finish captured curve");
             await window.Pending;
             Check(!apply.IsEnabled && canvas.State!.Map.Identity,"Binding must be identity");
         }
@@ -85,7 +85,6 @@ internal static class ApplyTrial
         if (w==1537)
         {
             await Bind(h*.75,true);
-            Press(window.Draw);
         }
         await Bind(h*.4,false);
         Check(apply.ToolTip.ToString()!.Contains("target"),"Identity explanation");
@@ -158,7 +157,7 @@ internal static class ApplyTrial
         {
             var cancelled=window.ApplyToHost();
             Check(!apply.IsEnabled && !window.Draw.IsEnabled,"Editing during Apply");
-            Press(window.Discard);
+            Press(window.CancelOperation);
             await cancelled;
             Check(apply.IsEnabled && window.CompletedOutput==null && canvas.State==state,"Retry after cancellation");
         }

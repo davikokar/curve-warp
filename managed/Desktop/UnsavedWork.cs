@@ -18,7 +18,7 @@ public partial class Editor
     private bool closeApproved;
 
     private SavedEdit CurrentEdit() => new(State!.Features,Canvas.Draft,Canvas.First,
-        drawing && Canvas.First!=null,Method,AntiAlias.IsChecked==true);
+        DrawingNew && Canvas.First!=null,Method,AntiAlias.IsChecked==true);
 
     internal bool HasUnsavedWork
     {
@@ -27,7 +27,7 @@ public partial class Editor
             if (State==null || savedEdit is not { } saved) return false;
             return RadiusPending || Canvas.References!=null || State.Features!=saved.Features ||
                 Canvas.First!=saved.First || !EditHistory.Same(Canvas.Draft,saved.Draft) ||
-                (drawing && Canvas.First!=null)!=saved.Drawing ||
+                (DrawingNew && Canvas.First!=null)!=saved.Drawing ||
                 Method!=saved.Method || AntiAlias.IsChecked!=saved.AntiAlias;
         }
     }
@@ -47,6 +47,7 @@ public partial class Editor
     // An in-window decision keeps the host cancellation pipe responsive.
     internal async Task<bool> MayLeave(Func<Task<bool>>? save=null)
     {
+        FinishRename();
         if (leaveChoice!=null || loading || busy || drag!=null || pan!=null || referenceDrag>=0) return false;
         if (!HasUnsavedWork) return true;
         bool desktop=capture==null;
@@ -83,6 +84,7 @@ public partial class Editor
             Refresh("Finish the current operation or press Esc to cancel it before closing.");
             return;
         }
+        FinishRename();
         if (!HasUnsavedWork) return;
         e.Cancel=true;
         if (await MayLeave()) CloseWithoutSaving();

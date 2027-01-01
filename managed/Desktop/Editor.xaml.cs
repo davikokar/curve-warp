@@ -58,6 +58,10 @@ public partial class Editor : Window
         else
         {
             // Inspection has no editing sidebar. Keep display and zoom controls accessible.
+            HostActions.Children.Remove(ReturnToHost);
+            HeaderActions.Children.Add(ReturnToHost);
+            HostActions.Children.Remove(HostAbout);
+            HeaderActions.Children.Add(HostAbout);
             ViewHeader.Children.Remove(ColorButton);
             HeaderActions.Children.Add(ColorButton);
             ZoomPanel.Children.Remove(ZoomHeader);
@@ -69,7 +73,7 @@ public partial class Editor : Window
             EditingTools.Visibility=CurveTools.Visibility=Visibility.Collapsed;
             HelpButton.Visibility=Visibility.Collapsed;
         }
-        ReturnToHost.Visibility=Visibility.Visible;
+        ReturnToHost.Visibility=HostAbout.Visibility=Visibility.Visible;
         var photo=input.Photo;
         SetPhoto(new Session(photo),PhotoFile.Bitmap(photo,photo.Original),"Photoshop");
         Title=$"Curve Warp — Photoshop · {photo.Width} × {photo.Height} px · RGB8 "+
@@ -77,6 +81,9 @@ public partial class Editor : Window
         Refresh(edit ? "Choose Draw line or Draw protection. Discard returns without changes."
             : "Read-only · Wheel to zoom, right-drag to pan. Ctrl+1 for full resolution. Esc returns to Photoshop.");
     }
+
+    private void ShowAbout(object sender,RoutedEventArgs e) =>
+        new AboutWindow(capture!=null) { Owner=this }.ShowDialog();
 
     internal byte DiagnosticMode { get; private set; }
 

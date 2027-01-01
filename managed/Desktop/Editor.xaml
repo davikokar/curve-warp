@@ -60,7 +60,6 @@
  <Grid>
  <DockPanel x:Name="Workspace" Background="#25272A">
   <StackPanel x:Name="HeaderActions" DockPanel.Dock="Top" HorizontalAlignment="Right" Margin="9,0" Orientation="Horizontal">
-   <Button x:Name="ReturnToHost" Visibility="Collapsed" Content="Cancel" Click="CloseInspection" ToolTip="Return to Photoshop without changes (Esc)"/>
   </StackPanel>
   <WrapPanel x:Name="DiagnosticTools" DockPanel.Dock="Top" Visibility="Collapsed" Background="#36312B" Margin="10,0,10,5">
    <CheckBox x:Name="Disposable" Foreground="White" VerticalAlignment="Center" Margin="10,4"
@@ -95,9 +94,11 @@
      <Setter Property="Margin" Value="3,2"/>
     </Style>
    </DockPanel.Resources>
-   <StackPanel DockPanel.Dock="Bottom">
+   <StackPanel x:Name="HostActions" DockPanel.Dock="Bottom">
+    <Button x:Name="ReturnToHost" Visibility="Collapsed" Content="Cancel" Click="CloseInspection" ToolTip="Return to Photoshop without changes (Esc)"/>
     <Button x:Name="HostApply" MinWidth="122" Background="#196A92" Visibility="Collapsed" Content="Apply" IsEnabled="False"
       ToolTipService.ShowOnDisabled="True" ToolTip="Preview only. This build cannot send edits to Photoshop."/>
+    <Button x:Name="HostAbout" Visibility="Collapsed" Content="About" Click="ShowAbout"/>
    </StackPanel>
    <StackPanel DockPanel.Dock="Top">
     <Border x:Name="FilePanel" Margin="3,0,3,5" BorderThickness="1" BorderBrush="#494C51" Background="#303338" CornerRadius="4">
@@ -117,6 +118,7 @@
        <Button x:Name="ClosePhoto" Content="Close photo…" Click="CancelSession" ToolTip="Close this photo and its editing session"/>
        <Button x:Name="ApplyPreview" Content="Export preview PNG…" Click="ExportPreview" ToolTipService.ShowOnDisabled="True"/>
        <Button x:Name="FullExport" Content="Export full resolution…" Click="ExportFull" ToolTipService.ShowOnDisabled="True" Background="#196A92"/>
+       <Button x:Name="FileAbout" Content="About" Click="ShowAbout"/>
       </StackPanel>
      </StackPanel>
     </Border>

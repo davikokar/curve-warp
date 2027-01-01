@@ -1,0 +1,36 @@
+<Project>
+  <!-- Keep the sequence across clean builds, including simultaneous builds in separate output folders. -->
+  <UsingTask TaskName="NextCurveWarpBuild" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Counter ParameterType="System.String" Required="true" />
+      <Number ParameterType="System.Int64" Output="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Threading" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        using (var gate = new Mutex(false, "CurveWarp.Editor.BuildNumber"))
+        {
+            try { gate.WaitOne(); } catch (AbandonedMutexException) { }
+            try
+            {
+                Number = File.Exists(Counter) ? checked(long.Parse(File.ReadAllText(Counter)) + 1) : 1;
+                File.WriteAllText(Counter, Number.ToString());
+            }
+            finally { gate.ReleaseMutex(); }
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <Target Name="StampCurveWarpBuild" BeforeTargets="AddSourceRevisionToInformationalVersion;GetAssemblyAttributes"
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(MSBuildProjectName)' == 'CurveWarp.Desktop'">
+    <NextCurveWarpBuild Counter="$(MSBuildThisFileDirectory)../.build-number" Condition="'$(CurveWarpBuildNumber)' == ''">
+      <Output TaskParameter="Number" PropertyName="CurveWarpBuildNumber" />
+    </NextCurveWarpBuild>
+    <PropertyGroup>
+      <InformationalVersion>$(Version)+build.$(CurveWarpBuildNumber)</InformationalVersion>
+    </PropertyGroup>
+    <Message Importance="high" Text="Curve Warp $(Version) · Build $(CurveWarpBuildNumber)" />
+  </Target>
+</Project>

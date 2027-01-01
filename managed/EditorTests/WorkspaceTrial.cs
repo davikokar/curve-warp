@@ -53,10 +53,17 @@ static class WorkspaceTrial
             Require(button.Content is Canvas && button.ToolTip is string { Length:>0 } &&
                 System.Windows.Automation.AutomationProperties.GetName(button).Length>0,"Drawing icon "+button.Name);
         var files=new[]{editor.OpenPhoto,editor.OpenSession,editor.SaveSession,editor.ClosePhoto,
-            editor.ApplyPreview,editor.FullExport};
+            editor.ApplyPreview,editor.FullExport,editor.FileAbout};
         Require(editor.FilePanel.Visibility==(host ? Visibility.Collapsed : Visibility.Visible) &&
             editor.FileCommands.Children.Cast<Button>().SequenceEqual(files) &&
             files.All(b=>b.Content is string { Length:>0 }),"Desktop File panel text commands");
+        Require(editor.HostActions.Children.Cast<Button>().SequenceEqual(new[]{editor.ReturnToHost,editor.HostApply,editor.HostAbout}) &&
+            editor.HostAbout.Visibility==(host ? Visibility.Visible : Visibility.Collapsed),"Photoshop action order");
+        var about=new AboutWindow(host);
+        Require(about.Product.Text==(host ? "Curve Warp for Photoshop" : "Curve Warp Desktop") &&
+            about.Release.Text.StartsWith("Version ") && long.TryParse(about.Release.Text.Split(' ').Last(),out var build) &&
+            build>0 && about.Release.Text.Contains("Build "),"Product and build number in About");
+        about.Close();
         var views=new[]{editor.Sources,editor.GridButton,editor.Overlays,editor.OriginalButton};
         Require(editor.ViewTools.Children.Count==4 && views.All(b=>b.Parent==editor.ViewTools &&
             b.Content is Canvas && b.ToolTip is string { Length:>0 } &&
@@ -178,7 +185,7 @@ static class WorkspaceTrial
                     "Zoom panel below View");
                 Require(edits.All(b=>b.ActualWidth>=28 && b.ActualHeight>=28 &&
                     b.TranslatePoint(new(),root).Y>=editor.ZoomSelection.TranslatePoint(new(),root).Y+editor.ZoomSelection.ActualHeight &&
-                    b.TranslatePoint(new(),root).Y+b.ActualHeight<=(host ? (FrameworkElement)editor.HostApply : editor.Footer).TranslatePoint(new(),root).Y),
+                    b.TranslatePoint(new(),root).Y+b.ActualHeight<=(host ? (FrameworkElement)editor.ReturnToHost : editor.Footer).TranslatePoint(new(),root).Y),
                     "Edit panel below Zoom");
                 if (!host)
                 {
@@ -196,7 +203,7 @@ static class WorkspaceTrial
                 }
                 Require(editor.CancelOperation.Visibility==Visibility.Collapsed,"No idle cancellation button");
                 foreach (var b in new[]{editor.Draw,editor.DrawProtection,editor.SelectTool,editor.Undo,editor.Redo,editor.Baseline,
-                    host ? editor.HostApply : editor.FullExport,host ? editor.ReturnToHost : editor.ClosePhoto})
+                    host ? editor.HostApply : editor.FullExport,host ? editor.ReturnToHost : editor.ClosePhoto,host ? editor.HostAbout : editor.FileAbout})
                 {
                     var p=b.TranslatePoint(new(),root);
                     Require(b.ActualHeight>=24 && p.X>=0 && p.Y>=0 && p.X+b.ActualWidth<=width+.1 &&

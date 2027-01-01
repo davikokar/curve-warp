@@ -3,3 +3,4 @@ __pycache__/
 /managed/**/bin/
 /managed/**/obj/
 /managed/.vs/
+/managed/.build-number

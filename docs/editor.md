@@ -93,7 +93,9 @@ The radius box accepts **Full**. Enter commits the value and Esc restores the pr
 
 Drag one photo (JPEG, PNG, BMP or TIFF) or saved **.curvewarp** session from File Explorer onto the central canvas (FR-DESK-001/002). The canvas highlights for supported extensions. Dropping a file follows **Open photo** or **Open session**, including the prompt for unsaved work. A session reuses the open photo if it matches. Otherwise, Desktop checks for the original under its saved filename in the same folder as the session. If you move both files together, keep the photo name unchanged. If the photo is missing, unreadable or different, choose the unchanged original when prompted. Cancelling or failing to open the file keeps the current session. Photoshop receives its image from the host.
 
-The File panel above Drawing groups **Open photo**, **Open session**, **Save session**, **Close photo**, **Export preview PNG** and **Export full resolution** (FR-DESK-001 through FR-DESK-004). During file operations, the cancellation button appears in the footer. Right-click the Curves heading for **Reset all**. Photoshop uses **Apply** and **Discard and return** in place of the File panel (FR-UI-009).
+The File panel above Drawing groups **Open photo**, **Open session**, **Save session**, **Close photo**, **Export preview PNG**, **Export full resolution** and **About** (FR-DESK-001 through FR-DESK-004). During file operations, the cancellation button appears in the footer. Right-click the Curves heading for **Reset all**. The Photoshop editor groups **Discard and return**, **Apply** and **About** at the bottom left (FR-UI-009).
+
+Choose **About** to see the product name, version and build number. Press Enter or Esc to close the dialog and return to your work.
 
 ## M8.2 candidate · Closing, saving and exporting
 

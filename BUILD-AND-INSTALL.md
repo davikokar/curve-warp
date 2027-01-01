@@ -61,7 +61,9 @@ if ($LASTEXITCODE) { throw 'Editor checks failed.' }
 if ($LASTEXITCODE) { throw 'Session and export checks failed.' }
 ```
 
-For a quick preview, run `& "$editor\CurveWarp.Desktop.exe"`. Close that window before continuing. This build uses the shared runtime. The timestamp identifies your build folder, while the version displayed by the application comes from [Directory.Build.props](managed/Directory.Build.props).
+For a quick preview, run `& "$editor\CurveWarp.Desktop.exe"`. Close that window before continuing. This build uses the shared runtime. The timestamp identifies your build folder, while **About** shows the version from [Directory.Build.props](managed/Directory.Build.props) and the editor build number.
+
+Each new editor build increments a local counter in `managed\.build-number`. Keep this file when cleaning the checkout. A new checkout starts at 1. A failed compilation can leave a gap. The paired packaging command below uses the same number for the Photoshop companion, standalone app and acceptance runner. To build a new standalone package independently, omit `-CompanionDll`.
 
 ## 2. Build and install Desktop
 
@@ -71,7 +73,7 @@ Run the packaging script in a child PowerShell 7 process so its package paths st
 
 ```powershell
 $pwsh7 = Join-Path $PSHOME 'pwsh.exe'
-& $pwsh7 -NoProfile -File "$repo\packaging\Desktop.ps1"
+& $pwsh7 -NoProfile -File "$repo\packaging\Desktop.ps1" -CompanionDll "$editor\CurveWarp.Desktop.dll"
 if ($LASTEXITCODE) { throw 'Desktop packaging failed.' }
 ```
 

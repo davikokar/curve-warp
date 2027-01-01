@@ -27,7 +27,7 @@ public partial class Editor
     {
         int index=canvasHit;
         if (index<0 && rowUnderPointer!=null) index=List.Items.IndexOf(rowUnderPointer);
-        if (index<0 || State==null || !List.IsEnabled || !Idle || spaceHeld || Canvas.Hidden ||
+        if (index<0 || State==null || !List.IsEnabled || !Idle || Canvas.Hidden ||
             index>=List.Items.Count || index>=State.Features.Length || !State.Features[index].Visible)
             index=-1;
         var row=index<0 ? null : (ListBoxItem)List.Items[index];
@@ -290,25 +290,60 @@ public partial class Editor
         Refresh("Extend the curve. Enter finishes, Select keeps it unbound and Esc cancels the extension.");
     }
 
+    private int AnchorAt(Trace trace,P screen)
+    {
+        var p=Canvas.View.Image(screen);
+        var anchor=trace.Controls().Where(c=>c.Id.Slot is 0 or 3).MinBy(c=>(c.Position-p).Length);
+        if ((anchor.Position-p).Length*Canvas.View.Scale>9) return -1;
+        return anchor.Id.Slot==0 ? 0 : anchor.Id.Segment+1;
+    }
+
+    private (Trace Path,int Curve,int Anchor)? MenuHit(P screen)
+    {
+        if (State==null || RadiusPending || !Idle || drawing || Canvas.Hidden || Canvas.Invalid || Canvas.References!=null)
+            return null;
+        // Give the active curve priority, then check visible strokes from front to back.
+        if (Active is Trace current && Editable)
+        {
+            int anchor=AnchorAt(current,screen);
+            if (anchor>=0 || Canvas.HitsStroke(current,screen)) return (current,Canvas.Selected,anchor);
+        }
+        if (!List.IsEnabled || Canvas.Draft!=null) return null;
+        int hit=StrokeAt(screen);
+        if (hit<0) return null;
+        var path=State.Features[hit].Path;
+        return (path,hit,AnchorAt(path,screen));
+    }
+
+    private bool CanRemoveAnchor(Trace trace,int curve,int index) =>
+        trace.Parts.Length>1 && (curve<0 || State!.Features[curve] is { Protected:false } feature &&
+            (feature.Unbound || index>0 && index<trace.Parts.Length));
+
+    private bool DeleteAtPointer()
+    {
+        if (canvasPointer is P screen && MenuHit(screen) is { Anchor:>=0 } hit)
+        {
+            // A non-removable anchor must never fall through to whole-curve deletion.
+            if (CanRemoveAnchor(hit.Path,hit.Curve,hit.Anchor))
+            {
+                if (hit.Curve!=Canvas.Selected) List.SelectedIndex=hit.Curve;
+                ChangeTrace(path=>path.Remove(hit.Anchor));
+            }
+            return true;
+        }
+        if (!List.IsEnabled || Canvas.Selected<0) return false;
+        RequestDelete(Canvas.Selected);
+        return true;
+    }
+
     internal ContextMenu? AnchorMenu(P screen)
     {
-        if (State==null || RadiusPending || busy || drawing || Canvas.Hidden || Canvas.Invalid || Canvas.References!=null)
-            return null;
-        // Decide on press, before mouse capture. Only the active trace displays anchors.
-        bool HitsAnchor(Trace path) => path.Controls().Any(c=>c.Id.Slot is 0 or 3 &&
-            (Canvas.View.Screen(c.Position)-screen).Length<=9);
-        if (Active is not Trace current || !Editable || !(HitsAnchor(current) || Canvas.HitsStroke(current,screen)))
-        {
-            if (!List.IsEnabled || Canvas.Draft!=null) return null;
-            int hit=StrokeAt(screen);
-            if (hit<0) return null;
-            List.SelectedIndex=hit;
-        }
-        if (Active is not Trace trace) return null;
-        var state=State;
-        int selected=Canvas.Selected;
+        if (MenuHit(screen) is not { } hit) return null;
+        var (trace,selected,index)=hit;
+        if (selected!=Canvas.Selected) List.SelectedIndex=selected;
+        var state=State!;
         var menu=new ContextMenu { PlacementTarget=Canvas };
-        void Add(string label,Action action,bool enabled=true,bool check=false)
+        MenuItem Add(string label,Action action,bool enabled=true,bool check=false)
         {
             var item=new MenuItem { Header=label,IsEnabled=enabled,IsChecked=check };
             item.Click+=(_,_)=>
@@ -317,11 +352,9 @@ public partial class Editor
                     action();
             };
             menu.Items.Add(item);
+            return item;
         }
-        var p=Canvas.View.Image(screen);
-        var anchor=trace.Controls().Where(c=>c.Id.Slot is 0 or 3).MinBy(c=>(c.Position-p).Length);
-        bool onAnchor=(anchor.Position-p).Length*Canvas.View.Scale<=9;
-        int index=anchor.Id.Slot==0?0:anchor.Id.Segment+1;
+        bool onAnchor=index>=0;
         bool interior=index>0 && index<trace.Parts.Length;
         bool unbound=selected<0 || state.Features[selected].Unbound;
         if (onAnchor && !interior && (unbound || CanResumeBinding))
@@ -340,13 +373,13 @@ public partial class Editor
                         check:trace.Mode(index)==mode);
                 menu.Items.Add(new Separator());
             }
-            Add("Remove anchor",()=>ChangeTrace(path=>path.Remove(index)),
-                trace.Parts.Length>1 && (interior || unbound));
+            if (CanRemoveAnchor(trace,selected,index))
+                Add("Remove anchor",()=>ChangeTrace(path=>path.Remove(index))).InputGestureText="Delete";
             if (!interior && !unbound && !CanResumeBinding) Refresh("Unbind before extending or trimming an endpoint.");
         }
         else
         {
-            var (part,t)=trace.Nearest(p);
+            var (part,t)=trace.Nearest(Canvas.View.Image(screen));
             Add("Insert anchor",()=>InsertAnchor(part,t),t>0 && t<1);
         }
         if (!unbound)

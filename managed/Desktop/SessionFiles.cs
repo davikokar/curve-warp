@@ -7,8 +7,12 @@ namespace CurveWarp.Desktop;
 
 public partial class Editor
 {
-    private const string SessionFilter="Curve Warp session|*.curvewarp";
-    private string photoName="";
+    private const string SessionExtension=".curvewarp";
+    private const string SessionFilter="Curve Warp session|*"+SessionExtension;
+    private static bool IsSessionPath(string path) =>
+        string.Equals(Path.GetExtension(path),SessionExtension,StringComparison.OrdinalIgnoreCase);
+    private string photoPath="";
+    private string PhotoDirectory => Path.GetDirectoryName(photoPath) ?? "";
     private CancellationTokenSource? sessionWork;
 
     private async void StoreSession(object sender,RoutedEventArgs e)
@@ -22,13 +26,17 @@ public partial class Editor
         await PickAndSaveSession();
     }
 
+    internal SaveFileDialog CreateSessionSaveDialog() => new()
+    {
+        Title="Save editable session",Filter=SessionFilter,DefaultExt=SessionExtension,
+        InitialDirectory=PhotoDirectory,
+        FileName=Path.GetFileNameWithoutExtension(photoPath)+SessionExtension,
+        OverwritePrompt=true
+    };
+
     private async Task<bool> PickAndSaveSession()
     {
-        var dialog=new SaveFileDialog
-        {
-            Title="Save editable session",Filter=SessionFilter,DefaultExt=".curvewarp",
-            FileName=Path.GetFileNameWithoutExtension(photoName)+".curvewarp",OverwritePrompt=true
-        };
+        var dialog=CreateSessionSaveDialog();
         if (dialog.ShowDialog(this)!=true) return false;
         return await SaveSessionFile(dialog.FileName,File.Exists(dialog.FileName));
     }
@@ -37,21 +45,27 @@ public partial class Editor
     {
         if (!OpenSession.IsEnabled) return;
         var picker=new OpenFileDialog { Title="Open editable session",Filter=SessionFilter };
-        if (picker.ShowDialog(this)!=true) return;
-        if (!await MayLeave()) return;
-        await OpenSessionFile(picker.FileName,file=>
+        if (picker.ShowDialog(this)==true) await OpenSavedSession(picker.FileName);
+    }
+
+    private async Task OpenSavedSession(string path,Func<SessionFile,string?>? locate=null)
+    {
+        if (capture!=null || !OpenSession.IsEnabled || !await MayLeave()) return;
+        await OpenSessionFile(path,locate ?? LocateOriginal);
+    }
+
+    private string? LocateOriginal(SessionFile file)
+    {
+        if (State!=null && MessageBox.Show(this,
+            "The open photograph does not match. Locate the unchanged original to continue?",
+            "Different photograph",MessageBoxButton.OKCancel,MessageBoxImage.Warning)!=MessageBoxResult.OK)
+            return null;
+        var photo=new OpenFileDialog
         {
-            if (State!=null && MessageBox.Show(this,
-                "The open photograph does not match. Locate the unchanged original to continue?",
-                "Different photograph",MessageBoxButton.OKCancel,MessageBoxImage.Warning)!=MessageBoxResult.OK)
-                return null;
-            var photo=new OpenFileDialog
-            {
-                Title=$"Locate original · {file.OriginalName} · {file.Width} × {file.Height}",
-                Filter=PhotoFile.Filter
-            };
-            return photo.ShowDialog(this)==true?photo.FileName:null;
-        });
+            Title=$"Locate original · {file.OriginalName} · {file.Width} × {file.Height}",
+            Filter=PhotoFile.Filter
+        };
+        return photo.ShowDialog(this)==true?photo.FileName:null;
     }
 
     // Photoshop does not save replay files. Its editing limits are independent.
@@ -104,7 +118,7 @@ public partial class Editor
         var document=new SessionDocument(State!,Canvas.Selected,Canvas.Draft,Canvas.First,DrawingNew,
             Canvas.ShowGrid,Canvas.ShowSources,Canvas.Hidden,Method,AntiAlias.IsChecked==true,Canvas.Draft==null ? null : draftName);
         var snapshot=CurrentEdit();
-        string sourceName=photoName;
+        string sourceName=Path.GetFileName(photoPath);
         return RunSessionWork(Work.Save,"Saving and verifying the correction…",async token=>
         {
             await Task.Run(()=>SessionFile.Save(path,sourceName,document,token,replace),token);
@@ -114,26 +128,52 @@ public partial class Editor
         },cancelLabel:"Cancel save");
     }
 
+    private static Photo? FindOriginal(string candidate,SessionFile file,Photo? current,CancellationToken token)
+    {
+        if (current!=null && file.Matches(current)) return current;
+        token.ThrowIfCancellationRequested();
+
+        if (!PhotoFile.SupportsPath(candidate)) return null;
+        try
+        {
+            if ((File.GetAttributes(candidate) & (FileAttributes.Directory|FileAttributes.ReparsePoint))!=0)
+                return null;
+            var photo=PhotoFile.Load(candidate,token);
+            return file.Matches(photo) ? photo : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
+            NotSupportedException or FormatException or ArgumentException or InvalidDataException or
+            System.Runtime.InteropServices.COMException)
+        {
+            // A missing or unreadable neighbor should still allow manual location.
+            return null;
+        }
+    }
+
     internal Task OpenSessionFile(string path,Func<SessionFile,string?> locate)
     {
         if (!OpenSession.IsEnabled) throw new InvalidOperationException("Finish the edit before opening a session.");
         var current=State?.Photo;
-        string name=photoName;
+        string sourcePath=photoPath;
         return RunSessionWork(Work.Load,"Checking the session and original photograph…",async token=>
         {
             var file=await Task.Run(()=>SessionFile.Open(path),token);
-            bool matches=current!=null && await Task.Run(()=>file.Matches(current),token);
+            // SessionFile validates OriginalName as a basename. Only try that one sibling.
+            var candidate=Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!,file.OriginalName);
+            var matched=await Task.Run(()=>FindOriginal(candidate,file,current,token),token);
             token.ThrowIfCancellationRequested();
-            string? chosen=null;
-            if (!matches)
+            if (matched==null)
             {
-                chosen=locate(file) ?? throw new OperationCanceledException();
-                name=Path.GetFileName(chosen);
+                var chosen=locate(file) ?? throw new OperationCanceledException();
+                sourcePath=chosen;
+                matched=await Task.Run(()=>PhotoFile.Load(chosen,token),token);
             }
+            else if (matched!=current) sourcePath=candidate;
+            token.ThrowIfCancellationRequested();
             Refresh("Restoring curves and checking the preview… Esc cancels.");
             var result=await Task.Run(()=>
             {
-                var photo=chosen==null?current!:PhotoFile.Load(chosen,token);
+                var photo=matched;
                 var doc=file.Restore(photo,token);
                 var original=PhotoFile.Bitmap(photo,photo.Original);
                 var preview=doc.State.Map.Identity ? original : PhotoFile.Bitmap(photo,doc.State.Pixels);
@@ -141,7 +181,7 @@ public partial class Editor
             },token);
             token.ThrowIfCancellationRequested();
             var saved=result.doc;
-            SetPhoto(saved.State,result.original,name);
+            SetPhoto(saved.State,result.original,sourcePath);
             RestoreSampling(saved.Method,saved.AntiAlias);
             drawing=saved.Drawing;
             Canvas.First=saved.First;

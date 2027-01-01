@@ -1,5 +1,7 @@
 # Windows development setup
 
+For a new Desktop installation or a Photoshop CS6 x64 add-in update on the configured workstation, follow [Build and install Curve Warp](../BUILD-AND-INSTALL.md).
+
 Run from the checkout root in PowerShell on an interactive x64 desktop. All generated files below stay in ignored directories. No step installs a Photoshop plug-in or requires Photoshop to run.
 
 Benchmarks using `trial_folder` remove their own generated images, sessions and buffers when Python exits, including after an assertion failure. To inspect those files, set `$env:CURVE_WARP_KEEP_TRIALS="1"` before running the benchmark and use `Remove-Item Env:CURVE_WARP_KEEP_TRIALS` afterward to restore automatic cleanup. A forced process termination can leave files behind.

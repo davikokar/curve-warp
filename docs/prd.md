@@ -327,7 +327,7 @@ Hidden curves remain active and cannot be edited until shown. Disabled curves ca
 
 M8.3 keeps F for Fit in the shared editor. Reserve a different shortcut for future Freehand work. The [editor shortcut reference](editor.md) describes the current bindings and text-entry exceptions. F1 shows commands for the current product.
 
-Proposed keys pending host validation include V selection, A direct selection, P Bézier, L Polyline, M Magnetic, B protection brush, H hand, Z zoom, Space-drag pan, Ctrl-wheel zoom, Enter complete, Esc cancel, Delete remove, Ctrl+Z/Y undo/redo, Ctrl+D deselect, Ctrl+A select all, Ctrl+G group, Ctrl+H overlays and Tab panels.
+Proposed keys pending host validation include V selection, A direct selection, P Bézier, L Polyline, M Magnetic, B protection brush, Z zoom, Backspace remove the last point while drawing, Ctrl-wheel zoom, Enter complete, Esc cancel, Delete remove, Ctrl+Z/Y undo/redo, Ctrl+D deselect, Ctrl+A select all, Ctrl+G group, Ctrl+H overlays and Tab panels.
 
 ### 9.14 Navigation and comparison
 
@@ -338,7 +338,7 @@ Proposed keys pending host validation include V selection, A direct selection, P
 | FR-UI-034 | 1.0 · Should | Zoom to selected geometry |
 | FR-UI-035 | 0.5 · Must | Continuous pointer-centered zoom |
 | FR-UI-036 | 1.0 · Should | Pan beyond borders |
-| FR-UI-037 | 0.5 · Must | Pan and zoom while drawing |
+| FR-UI-037 | 0.5 · Must | Pan with right-drag only and zoom while drawing |
 | FR-UI-038 | 1.0 · Should | Restore prior viewport |
 | FR-UI-039 | 1.0 · Should | Navigator |
 | FR-UI-040 | 1.0 · Should | Optional pixel grid |
@@ -439,7 +439,7 @@ FR-HOST-014 applies to the shared engine and Desktop. The other FR-HOST requirem
 | FR-DESK-001 | 0.5 · Must | Open supported local photographs and explain unsupported formats without losing the current session |
 | FR-DESK-002 | 0.5 · Must | Save and reopen editable sessions against the matching original (FR-SESSION-001 through FR-SESSION-007) |
 | FR-DESK-003 | 0.5 · Must | Export full-resolution PNG, TIFF and JPEG where supported. Preserve depth, alpha and ICC where representable and explain lossy conversions before export |
-| FR-DESK-004 | 0.5 · Must | Publish only complete exports to new files. Preserve the source and allow retry after cancellation or recoverable failure |
+| FR-DESK-004 | 0.5 · Must | Publish only complete exports. Confirm replacement of an existing image. Preserve the source and previous export on cancellation or failure and allow retry |
 | FR-DESK-005 | 1.0 · Must | Provide independent installation, update and removal without altering the Photoshop installation |
 
 ## 10. Non-functional requirements

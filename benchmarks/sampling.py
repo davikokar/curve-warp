@@ -17,7 +17,11 @@ root = trial_folder("sampling-")
 print(root, flush=True)
 profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
 with Image.open(Path(data_dir) / "astronaut.png") as image:
-    image.convert("RGB").resize((641, 479)).save(root / "photo.png", icc_profile=profile)
+    photo = image.convert("RGB").resize((641, 479))
+    photo.save(root / "photo.png", icc_profile=profile)
+    photo.save(root / "source.JPEG")
+    photo.save(root / "source.bmp")
+    photo.convert("RGBA").save(root / "source.tiff", compression="raw")
 subprocess.run(["dotnet", runner, "--sampling-save", root], check=True)
 
 with zipfile.ZipFile(root / "Lanczos3-False.curvewarp") as z:

@@ -8,8 +8,6 @@ namespace CurveWarp.Desktop;
 public partial class Editor
 {
     private Key comparisonKey;
-    private bool spaceHeld;
-    private MouseButton panButton;
 
     internal bool ViewShortcut(Key key,ModifierKeys modifiers,bool repeat=false)
     {
@@ -94,8 +92,7 @@ public partial class Editor
         return -1;
     }
 
-    internal bool PanGesture(MouseButton button) =>
-        button==MouseButton.Right || button==MouseButton.Left && (spaceHeld || inspectionOnly);
+    internal bool PanGesture(MouseButton button) => button==MouseButton.Right;
 
     private void UpdateCursor()
     {
@@ -147,19 +144,21 @@ public partial class Editor
         return id.Value.Slot is 0 or 3 ? CanvasCursors.MoveAnchor : CanvasCursors.MoveHandle;
     }
 
+    private P? canvasPointer;
+
     internal void UpdatePointer(P? screen,ModifierKeys modifiers=0)
     {
+        canvasPointer=screen;
         (P,P)? guide=null;
         bool finish=false;
-        if (drawing && Idle && !spaceHeld && !Canvas.Hidden && DrawingTip is P tip && screen is P q)
+        if (drawing && Idle && !Canvas.Hidden && DrawingTip is P tip && screen is P q)
         {
             if (HitsDrawingTip(q)) finish=CanFinish;
             else if (DrawingPoint(Canvas.View.Image(q),modifiers) is P end) guide=(tip,end);
         }
-        var hit=!spaceHeld && screen is P pointer ? SelectionHit(pointer) : null;
+        var hit=screen is P pointer ? SelectionHit(pointer) : null;
         HighlightCurve(hit?.Index ?? -1);
-        Canvas.Cursor=pan!=null || spaceHeld && State!=null && !loading && !Canvas.Compare &&
-            drag==null && referenceDrag<0 ? CanvasCursors.OpenHand :
+        Canvas.Cursor=pan!=null ? CanvasCursors.OpenHand :
             finish ? CanvasCursors.Finish :
             drawing && !Canvas.Hidden && !Canvas.Compare ? Cursors.Cross : SelectionCursor(hit,modifiers);
         if (Canvas.Guide==guide) return;
@@ -169,8 +168,8 @@ public partial class Editor
 
     internal void BeginPan(P screen,MouseButton button)
     {
+        if (!PanGesture(button)) return;
         pan=screen;
-        panButton=button;
         Refresh();
     }
 
@@ -184,7 +183,7 @@ public partial class Editor
 
     internal void FinishPan(P screen,MouseButton button)
     {
-        if (pan==null || panButton!=button) return;
+        if (pan==null || !PanGesture(button)) return;
         MovePan(screen);
         EndDrag();
     }

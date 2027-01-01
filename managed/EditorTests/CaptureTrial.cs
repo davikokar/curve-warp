@@ -71,10 +71,10 @@ internal static class CaptureTrial
         var panel=(FrameworkElement)window.Content;
         panel.Measure(new(1100,720));
         panel.Arrange(new(0,0,1100,720));
-        Check(!window.OpenPhoto.IsEnabled && !window.OpenSession.IsEnabled && !window.FullExport.IsEnabled &&
+        Check(!window.Canvas.AllowDrop && !window.OpenPhoto.IsEnabled && !window.OpenSession.IsEnabled && !window.FullExport.IsEnabled &&
               !window.ApplyPreview.IsEnabled && !window.Draw.IsEnabled && !window.SaveSession.IsEnabled &&
               window.ReturnToHost.Visibility==Visibility.Visible,"Inspection-only controls");
-        Check(!window.ViewShortcut(Key.P,ModifierKeys.Control) && window.PanGesture(MouseButton.Left) &&
+        Check(!window.ViewShortcut(Key.P,ModifierKeys.Control) && !window.PanGesture(MouseButton.Left) &&
               window.PanGesture(MouseButton.Right),"Inspection-only shortcuts");
         window.PrepareColors(()=>profileSize==0 ? throw new IOException("Test monitor fallback") : profile);
         Wait(window.ColorsPending);
@@ -187,7 +187,7 @@ internal static class CaptureTrial
         var canvas=window.Canvas;
         void CheckBoundary()
         {
-            Check(window.HostApply.Visibility==Visibility.Visible && !window.HostApply.IsEnabled &&
+            Check(!window.Canvas.AllowDrop && window.HostApply.Visibility==Visibility.Visible && !window.HostApply.IsEnabled &&
                 window.ReturnToHost.IsEnabled && window.ReturnToHost.Visibility==Visibility.Visible,
                 "Preview must only return by cancellation");
             foreach (var b in new[]{window.OpenPhoto,window.OpenSession,window.SaveSession,
@@ -233,7 +233,11 @@ internal static class CaptureTrial
         Press(window.Undo);
         Check(window.BindDraft.IsEnabled && canvas.Draft!.Parts.Length==1,"Double-click finishes captured trace");
         var endpoint=canvas.View.Screen(new(150,500));
-        var resume=window.AnchorMenu(endpoint)!.Items.OfType<MenuItem>().Single(i=>Equals(i.Header,"Continue drawing"));
+        var endpointItems=window.AnchorMenu(endpoint)!.Items.OfType<MenuItem>();
+        Check(!endpointItems.Any(i=>Equals(i.Header,"Remove anchor")),"Two-point trace omits removal");
+        window.UpdatePointer(endpoint);
+        Check(window.HandleShortcut(Key.Delete,0) && canvas.Draft!.Parts.Length==1,"Keep two anchors");
+        var resume=endpointItems.Single(i=>Equals(i.Header,"Continue drawing"));
         resume.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         window.AddAnchor(new(100,450));
         Check(canvas.Draft!.Parts.Length==2 && canvas.Draft.Parts[0].D.X==150,"Extend captured trace");
@@ -285,6 +289,14 @@ internal static class CaptureTrial
             "Extend freshly protected trace without changing its role");
         Press(WorkspaceTrial.CurveLock(window,0));
         var unboundMenu=window.AnchorMenu(canvas.View.Screen(new(150,700)))!;
+        Check(unboundMenu.Items.OfType<MenuItem>().Any(i=>Equals(i.Header,"Remove anchor") && i.IsEnabled),
+            "Unbound three-point trace offers endpoint removal");
+        window.UpdatePointer(canvas.View.Screen(new(150,700)));
+        Check(window.HandleShortcut(Key.Delete,0),"Delete unbound endpoint");
+        Wait(window.Pending);
+        Check(canvas.State!.Features.Single().Path.Parts[0].A.X==1350,"Trim hovered endpoint");
+        Press(window.Undo);
+        unboundMenu=window.AnchorMenu(canvas.View.Screen(new(150,700)))!;
         unboundMenu.Items.OfType<MenuItem>().Single(i=>Equals(i.Header,"Continue drawing"))
             .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         window.AddAnchor(new(100,700));

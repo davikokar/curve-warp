@@ -112,7 +112,7 @@ public sealed class Surface : FrameworkElement
         dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(21,22,24)),null,new Rect(RenderSize));
         if (State==null)
         {
-            var text=new FormattedText("Open a photograph   ·   Ctrl+O",System.Globalization.CultureInfo.CurrentCulture,
+            var text=new FormattedText("Drop a photo or session here",System.Globalization.CultureInfo.CurrentCulture,
                 FlowDirection.LeftToRight,new Typeface("Segoe UI"),17,Brushes.Silver,VisualTreeHelper.GetDpi(this).PixelsPerDip);
             dc.DrawText(text,new((ActualWidth-text.Width)/2,(ActualHeight-text.Height)/2));
             return;

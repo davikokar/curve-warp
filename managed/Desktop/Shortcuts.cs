@@ -12,7 +12,7 @@ public partial class Editor
     private enum Command
     {
         None, Help, Fit, Actual, Selection, Draw, Original, Baseline, Overlays,
-        Pan, Finish, Escape, RemoveLastAnchor, Delete, Undo, Redo, Open, Restore, Save
+        Finish, Escape, RemoveLastAnchor, Delete, Undo, Redo, Open, Restore, Save
     }
 
     private sealed record Shortcut(Command Action,string Description,Key Key,ModifierKeys Modifiers=0,
@@ -41,7 +41,6 @@ public partial class Editor
         new(Command.Fit,"Fit the photo to the window",Key.F,Ctrl,Key.F),
         new(Command.Actual,"Inspect at 100% (one image pixel per screen pixel)",Key.D1,Ctrl),
         new(Command.Selection,"Zoom to curve · Frame the selected curve or draft",Key.D2,Ctrl),
-        new(Command.Pan,"Hold and drag to pan, even while drawing",Key.Space),
         new(Command.Original,"Hold to see the original without overlays",Key.B,Ctrl,Key.O),
         new(Command.Baseline,"Hold for bicubic after choosing another method at 100% or above",Key.I,Ctrl),
         new(Command.Overlays,"Show or hide overlays",Key.H,Ctrl),
@@ -49,7 +48,7 @@ public partial class Editor
         new(Command.RemoveLastAnchor,"Remove the last point and keep drawing",Key.Back),
         new(Command.Finish,"Finish the trace or confirm a radius or reference line",Key.Enter),
         new(Command.Escape,"Revert input or cancel the current operation",Key.Escape),
-        new(Command.Delete,"Confirm deletion of the selected curve and its contribution",Key.Delete),
+        new(Command.Delete,"Remove a hovered anchor or confirm deletion of the selected curve",Key.Delete),
         new(Command.Undo,"Undo the last anchor or edit",Key.Z,Ctrl),
         new(Command.Redo,"Redo the last anchor or edit",Key.Y,Ctrl),
         new(Command.Open,"Open a photo",Key.O,Ctrl,DesktopOnly:true),
@@ -112,7 +111,6 @@ public partial class Editor
 
     private void ReleaseViewKeys()
     {
-        spaceHeld=false;
         comparisonKey=Key.None;
         Canvas.Compare=false;
         Canvas.ShowBaseline=false;

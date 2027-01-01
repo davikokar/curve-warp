@@ -77,10 +77,9 @@
    <DockPanel>
     <TextBlock x:Name="DetailStatus" DockPanel.Dock="Right" Width="102" TextAlignment="Right" Foreground="#92D9C2" Margin="4,0"/>
     <TextBlock x:Name="Accuracy" DockPanel.Dock="Right" Foreground="Gold" Margin="8,0"/>
-    <TextBlock x:Name="Status" TextTrimming="CharacterEllipsis" ToolTipService.ShowDuration="60000" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Text="Open a photo or a transparent PNG or TIFF to start. This preview editor never writes to the file."/>
+    <TextBlock x:Name="Status" TextTrimming="CharacterEllipsis" ToolTipService.ShowDuration="60000" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Text="Drag a photo or a .curvewarp session onto the canvas. This preview editor never writes to the file."/>
    </DockPanel>
    <DockPanel Margin="0,4,0,0">
-    <Button x:Name="HelpButton" DockPanel.Dock="Left" Content="Shortcuts · F1" Padding="7,0" Margin="0,0,8,0" Click="ToggleShortcuts"/>
     <Button x:Name="CancelOperation" Visibility="Collapsed" Background="#196A92" Padding="10,0" Margin="3,0" Click="Cancel"/>
     <Grid>
      <TextBlock x:Name="ComparisonHint" Visibility="Collapsed" TextAlignment="Right" VerticalAlignment="Center" Foreground="Gold" TextTrimming="CharacterEllipsis"/>
@@ -482,12 +481,20 @@
               PreviewMouseLeftButtonDown="ShowBaseline" PreviewMouseLeftButtonUp="HideBaseline" LostMouseCapture="HideBaseline"/>
      </StackPanel>
     </Border>
-    <TextBlock Margin="4,5,4,0" Foreground="#B8BEC6" TextWrapping="Wrap"
-      Text="Right-click a line or anchor to edit.&#10;Wheel to zoom · Space-drag to pan"/>
+    <Button x:Name="HelpButton" Content="Shortcuts · F1" Padding="7,6" Margin="0,6,0,0" Click="ToggleShortcuts"/>
    </StackPanel>
   </Grid>
-  <local:Surface x:Name="Canvas" Focusable="True" ClipToBounds="True" UseLayoutRounding="True" MouseDown="Down"
+  <Grid>
+   <local:Surface x:Name="Canvas" AllowDrop="True" DragEnter="FileDrag" DragOver="FileDrag"
+    DragLeave="FileDragLeave" Drop="FileDrop" Focusable="True" ClipToBounds="True" UseLayoutRounding="True" MouseDown="Down"
     MouseMove="Move" MouseLeave="LeaveCanvas" MouseUp="Up" MouseWheel="Wheel" LostMouseCapture="LostPointer" SizeChanged="Resize"/>
+   <Border x:Name="DropHint" IsHitTestVisible="False" Visibility="Collapsed"
+           Background="#3022648A" BorderBrush="#69CDFF" BorderThickness="2">
+    <Border x:Name="DropLabel" HorizontalAlignment="Center" VerticalAlignment="Center" Background="#173F57" CornerRadius="5" Padding="18,10">
+     <TextBlock x:Name="DropText" FontSize="16" Foreground="White"/>
+    </Border>
+   </Border>
+  </Grid>
  </DockPanel>
  <Grid x:Name="HelpPanel" Visibility="Collapsed" Background="#99000000" KeyboardNavigation.TabNavigation="Cycle">
   <Border Width="624" VerticalAlignment="Center" Margin="16" Background="#303338" CornerRadius="8"

@@ -181,34 +181,44 @@ public partial class Editor
         Canvas.ShowSources=Canvas.ShowGrid=Canvas.Hidden=Canvas.Invalid=drawing=false;
         Metadata.Text="";
         savedEdit=null;
-        photoName="";
+        photoPath="";
         Title="Curve Warp";
         Refresh("Photo closed. The original file is unchanged.");
+    }
+
+    internal SaveFileDialog CreatePreviewExportDialog(Photo photo)
+    {
+        return new SaveFileDialog
+        {
+            InitialDirectory=PhotoDirectory,
+            Title=$"Export preview PNG · {photo.RasterWidth} × {photo.RasterHeight} {(photo.HasAlpha ? "RGBA8" : "RGB8")} · no embedded profile",
+            Filter="Preview PNG|*.png",FileName=Path.GetFileNameWithoutExtension(photoPath)+"-preview.png",OverwritePrompt=false
+        };
     }
 
     private void ExportPreview(object sender,RoutedEventArgs e)
     {
         if (capture!=null || RadiusPending || !ApplyPreview.IsEnabled) return;
         var photo=State!.Photo;
-        var dialog=new SaveFileDialog
-        {
-            Title=$"Export preview PNG · {photo.RasterWidth} × {photo.RasterHeight} {(photo.HasAlpha ? "RGBA8" : "RGB8")} · no embedded profile",
-            Filter="Preview PNG|*.png",FileName="Curve Warp preview.png",OverwritePrompt=false
-        };
-        if (ChooseNewImage(dialog,false) is not string path) return;
+        var dialog=CreatePreviewExportDialog(photo);
+        if (ChooseImage(dialog,false) is not { } target) return;
+        string path=target.Path;
         try
         {
-            SavePreview(path);
+            SavePreview(target);
             Refresh($"Saved {photo.RasterWidth} × {photo.RasterHeight} preview PNG · {path}");
         }
         catch (Exception ex) { string reason=Guidance.Failure(Work.Export,ex); Refresh(reason,true); ExportFailed(path,reason); }
     }
 
-    internal void SavePreview(string path)
+    internal void SavePreview(string path) => SavePreview(new ExportTarget(path));
+
+    internal void SavePreview(ExportTarget target)
     {
+        string path=target.Path;
         if (!ApplyPreview.IsEnabled || State==null || RadiusPending || !Settled)
             throw new InvalidOperationException("Finish a valid edit before saving a preview.");
-        if (PhotoExport.DestinationError(path,false) is string reason) throw new IOException(reason);
+        if (PhotoExport.DestinationError(path,false,allowExisting:target.Replacing) is string reason) throw new IOException(reason);
         var encoder=new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(PhotoFile.Bitmap(State.Photo,State.Pixels)));
         string temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
@@ -216,7 +226,7 @@ public partial class Editor
         try
         {
             using (file) encoder.Save(file);
-            File.Move(temp,path);
+            target.Publish(temp);
         }
         catch
         {

@@ -213,6 +213,12 @@ static class WorkspaceTrial
                     editor.Canvas.TranslatePoint(new(),root).Y+editor.Canvas.ActualHeight>=
                     editor.Baseline.TranslatePoint(new(),root).Y+editor.Baseline.ActualHeight,
                     "Image Quality below Straighten and full-height canvas");
+                var help=editor.HelpButton;
+                var helpPosition=help.TranslatePoint(new(),root);
+                Require(helpPosition.X==quality.TranslatePoint(new(),root).X && help.ActualHeight>=24 &&
+                    helpPosition.Y>=quality.TranslatePoint(new(),root).Y+quality.ActualHeight &&
+                    helpPosition.Y+help.ActualHeight<=editor.Footer.TranslatePoint(new(),root).Y,
+                    "Shortcuts below Image Quality");
                 Require(straighten.TranslatePoint(new(),root).Y>=curves.TranslatePoint(new(),root).Y+curves.ActualHeight,
                     "Straighten panel below Curves");
                 foreach (var b in new[]{editor.BestFitButton,editor.HorizontalButton,editor.VerticalButton,editor.TwoPoints})
@@ -224,12 +230,15 @@ static class WorkspaceTrial
                         p.Y+b.ActualHeight<=height+.1,"Straighten icon "+b.Name);
                 }
             }
+            Click(editor.HelpButton);
+            Require(editor.HelpPanel.Visibility==Visibility.Visible && editor.HandleShortcut(Key.F1,0) &&
+                editor.HelpPanel.Visibility==Visibility.Collapsed,"Open Shortcuts by button and close with F1");
             Require(editor.HandleShortcut(Key.F1,0),"F1");
             Arrange();
             Require(!editor.Workspace.IsEnabled && editor.HelpPanel.Visibility==Visibility.Visible &&
                 editor.CloseHelp.ActualWidth>0,"Shortcut panel");
             var hints=editor.HelpRows.Items.Cast<object>().Select(item=>item.ToString()!).ToArray();
-            Require(hints.Any(h=>h.Contains("Backspace")) && hints.Any(h=>h.Contains("Ctrl+2")) && hints.Any(h=>h.Contains("Ctrl+H")) &&
+            Require(hints.Any(h=>h.Contains("Backspace")) && !hints.Any(h=>h.Contains("Space")) && hints.Any(h=>h.Contains("Ctrl+2")) && hints.Any(h=>h.Contains("Ctrl+H")) &&
                 hints.Any(h=>h.Contains("Ctrl+O"))==!host && hints.Any(h=>h.Contains("Ctrl+S"))==!host,
                 "Shortcut scope");
             Require(!editor.HandleShortcut(Key.Delete,0) && editor.HandleShortcut(Key.Escape,0) &&
@@ -334,20 +343,115 @@ static class WorkspaceTrial
         Console.WriteLine("PASS JPEG suffix and conversion warnings, 1200 mode edits, 511/512/513 records and safe retry");
     }
 
+    private static async Task CheckReplacement(Editor editor,string source,string directory)
+    {
+        foreach (bool full in new[]{false,true})
+        {
+            var path=Editor.OutputPath(Path.Combine(directory,full ? "replace-full" : "replace-preview"),1);
+            ExportTarget? Choose(bool yes) => ExportTarget.Choose(path,source,full,8,false,q=>q.Contains(path) && yes);
+            try
+            {
+                ExportTarget.Choose(source,source,full,8,false,_=>throw new Exception("Offered to replace source"));
+                throw new Exception("Accepted source as export");
+            }
+            catch (IOException) {}
+            var fresh=Choose(false)!;
+            File.WriteAllText(path,"prior");
+            Require(Choose(false)==null && File.ReadAllText(path)=="prior","Decline overwrite");
+            var approved=Choose(true)!;
+            File.WriteAllText(path,"changed externally");
+            if (full)
+            {
+                string? error=null;
+                await editor.SaveFull(approved,message=>error=message);
+                Require(error?.Contains("changed after confirmation")==true,"Full export detected stale approval");
+                var saving=editor.SaveFull(Choose(true)!);
+                Click(editor.CancelOperation);
+                await saving;
+                Require(File.ReadAllText(path)=="changed externally","Cancelled replacement preserved full export");
+                await editor.SaveFull(Choose(true)!);
+            }
+            else
+            {
+                foreach (var target in new[]{fresh,approved})
+                {
+                    try { editor.SavePreview(target); throw new Exception("Overwrote a changed preview"); }
+                    catch (IOException) {}
+                    Require(File.ReadAllText(path)=="changed externally","Changed preview retained");
+                }
+                editor.SavePreview(Choose(true)!);
+            }
+            string reference=Path.Combine(directory,full ? "full.png" : "quick.png");
+            Require(File.ReadAllBytes(path).SequenceEqual(File.ReadAllBytes(reference)) &&
+                !Directory.EnumerateFiles(directory,"*.tmp").Any(),"Confirmed replacement matches fresh export");
+        }
+        Console.WriteLine("PASS preview and full export confirmation, decline, cancellation, original and destination changes");
+    }
+
     public static async Task Desktop(string directory,Photo photo)
     {
         await LimitsAndFormats(directory,photo);
         string PathFor(string name)=>Path.Combine(directory,name);
         var w=new Editor();
-        w.SetPhoto(new Session(photo),PhotoFile.Bitmap(photo,photo.Original),"photo.png");
+        void CheckSaveDefaults(string folder,string filename)
+        {
+            var source=w.Canvas.State!.Photo;
+            var preview=w.CreatePreviewExportDialog(source);
+            var full=w.CreateFullExportDialog(source);
+            Require(preview.InitialDirectory==folder && preview.FileName==Path.GetFileNameWithoutExtension(filename)+"-preview.png",
+                "Preview export defaults for "+filename);
+            Require(full.InitialDirectory==folder && full.FileName==Path.GetFileNameWithoutExtension(filename)+"-corrected",
+                "Full export defaults for "+filename);
+            var dialog=w.CreateSessionSaveDialog();
+            Require(dialog.InitialDirectory==folder && dialog.FileName==filename &&
+                dialog.DefaultExt=="curvewarp" && dialog.OverwritePrompt,"Session save defaults for "+filename);
+        }
+        foreach (var (sourceFile,extension) in new[]{("photo.png",".png"),("source.JPEG",".jpg"),
+            ("source.tiff",".tif"),("source.bmp",".png")})
+        {
+            await w.OpenDroppedFile(PathFor(sourceFile));
+            Require(w.Metadata.Text.Contains(sourceFile),"Load export fixture "+sourceFile);
+            var input=w.Canvas.State!.Photo;
+            var export=w.CreateFullExportDialog(input);
+            var output=Editor.OutputPath(export.FileName,export.FilterIndex);
+            Require(output==Path.GetFileNameWithoutExtension(sourceFile)+"-corrected"+extension &&
+                export.Filter.Split('|')[2*export.FilterIndex-1].Contains("*"+extension) &&
+                w.CreatePreviewExportDialog(input).FileName.EndsWith("-preview.png"),
+                "Source format and preview defaults for "+sourceFile);
+            export.FilterIndex=extension==".png" ? 2 : 1;
+            Require(Editor.OutputPath(export.FileName,export.FilterIndex).EndsWith(extension==".png" ? ".jpg" : ".png"),
+                "Explicit format choice for "+sourceFile);
+        }
+        w.ClearSession();
+        Console.WriteLine("PASS default full-resolution format for PNG, JPEG, TIFF and BMP");
+        var file=PathFor("photo.png");
+        var data=new DataObject(DataFormats.FileDrop,new[]{file});
+        Require(w.Canvas.AllowDrop && w.DroppedFile(data,DragDropEffects.Copy|DragDropEffects.Move)==file &&
+            w.DroppedFile(data,DragDropEffects.Move)==null &&
+            w.DroppedFile(new DataObject(DataFormats.Text,file),DragDropEffects.Copy)==null &&
+            w.DroppedFile(new DataObject(DataFormats.FileDrop,new[]{file,file}),DragDropEffects.Copy)==null &&
+            w.DroppedFile(new DataObject(DataFormats.FileDrop,new[]{PathFor("draft.txt")}),DragDropEffects.Copy)==null &&
+            PhotoFile.SupportsPath(PathFor("photo.TIFF")),"Only accept a single photo as a copy");
+        var opening=w.OpenDroppedFile(file);
+        Require(w.DroppedFile(data,DragDropEffects.Copy)==null,"Reject drops during loading");
+        await opening;
+        Require(w.Canvas.State!.Photo.Original.SequenceEqual(photo.Original) && w.Metadata.Text.Contains("photo.png"),
+            "Open dropped photo on empty canvas");
+        CheckSaveDefaults(directory,"photo.curvewarp");
+        var original=w.Canvas.State;
+        var broken=PathFor("broken.png");
+        File.WriteAllText(broken,"invalid image");
+        await w.OpenDroppedFile(broken);
+        Require(w.Canvas.State==original && w.Metadata.Text.Contains("photo.png"),"Failed drop kept current photo");
         Require(!w.HasUnsavedWork && w.FullExport.IsEnabled && w.List.Items.Count==0 &&
             w.DrawingRow.Visibility==Visibility.Collapsed,"New photo has an empty curve list");
         Click(w.Draw);
         w.AddAnchor(new(55,90));
         Require(w.DrawingRow.Visibility==Visibility.Visible && w.List.Items.Count==0 &&
             w.CurveScroll.IsEnabled && !w.List.IsEnabled,"Temporary drawing row without a bound curve");
-        Require(w.HandleShortcut(Key.Space,0) && w.PanGesture(MouseButton.Left),"Pan while drawing");
-        w.BeginPan(new(40,40),MouseButton.Left);
+        Require(!w.HandleShortcut(Key.Space,0) && !w.PanGesture(MouseButton.Left) &&
+            w.PanGesture(MouseButton.Right),"Only right-drag pans while drawing");
+        w.BeginPan(new(40,40),MouseButton.Right);
         Require(w.HandleShortcut(Key.Escape,0) && w.Canvas.First!=null && !w.PanGesture(MouseButton.Left),
             "Escape during pan discarded the trace");
         Require(w.HandleShortcut(Key.Z,ModifierKeys.Control) && w.Canvas.First==null &&
@@ -372,10 +476,16 @@ static class WorkspaceTrial
             Click(button);
             return await result;
         }
-        Require(!await Decide(w.LeaveCancel) && w.Canvas.First!=null,"Cancel draft replacement");
+        var replacement=w.OpenDroppedFile(file);
+        Require(w.LeavePrompt.Visibility==Visibility.Visible && w.DroppedFile(data,DragDropEffects.Copy)==null,
+            "Ask before replacing an unsaved photo");
+        Click(w.LeaveCancel);
+        await replacement;
+        Require(w.Canvas.State==original && w.Canvas.First!=null && w.HasUnsavedWork,"Cancel dropped photo replacement");
         Require(!await Decide(w.LeaveSave,()=>Task.FromResult(false)) && w.HasUnsavedWork,"Cancelled picker");
         var path=PathFor("draft.curvewarp");
         Require(await Decide(w.LeaveSave,()=>w.SaveSessionFile(path)) && !w.HasUnsavedWork,"Save before leaving");
+        CheckSaveDefaults(directory,"photo.curvewarp");
         var prior=File.ReadAllBytes(path);
         w.AddAnchor(new(585,90));
         Require(!await Decide(w.LeaveSave,()=>w.SaveSessionFile(path)) && w.HasUnsavedWork,"Failed save");
@@ -496,8 +606,23 @@ static class WorkspaceTrial
         Require(w.CancelOperation.Visibility==Visibility.Visible && (string)w.CancelOperation.Content=="Cancel export","Export cancellation label");
         await exporting;
         Require(w.HasUnsavedWork && File.Exists(PathFor("full.png")),"Export must not mark a session saved");
-        await w.OpenSessionFile(path,_=>null);
-        Require(!w.HasUnsavedWork && w.Canvas.State!.Features[2].Visible,"Restored session");
+        await CheckReplacement(w,file,directory);
+        var sessionData=new DataObject(DataFormats.FileDrop,new[]{path});
+        var sessionPath=w.DroppedFile(sessionData,DragDropEffects.Copy);
+        Require(sessionPath==path && w.DroppedFile(sessionData,DragDropEffects.Move)==null &&
+            w.DroppedFile(new DataObject(DataFormats.FileDrop,new[]{path,file}),DragDropEffects.Copy)==null,
+            "Only accept a single session as a copy");
+        var dirty=w.Canvas.State;
+        var cancelDrop=w.OpenDroppedFile(sessionPath!);
+        Require(w.LeavePrompt.Visibility==Visibility.Visible,"Session drop checks unsaved work");
+        Click(w.LeaveCancel);
+        await cancelDrop;
+        Require(w.HasUnsavedWork && w.Canvas.State==dirty,"Keep unsaved work on cancelled session drop");
+        var reopen=w.OpenDroppedFile(path,_=>throw new Exception("Unexpected original lookup"));
+        Click(w.LeaveDiscard);
+        await reopen;
+        Require(!w.HasUnsavedWork && w.Canvas.State!.Features[2].Visible &&
+            ReferenceEquals(w.Canvas.State.Photo,dirty!.Photo),"Restored dropped session on matching photo");
         Require(!w.Undo.IsEnabled && !w.Redo.IsEnabled,"Session load created history");
         w.MethodPicker.SelectedIndex=3;
         Require(w.HasUnsavedWork,"Interpolation change");
@@ -515,7 +640,65 @@ static class WorkspaceTrial
         Click(w.LeaveDiscard);
         await w.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.Background);
         Require(!w.HasUnsavedWork && w.Canvas.State==null,"Discard on close");
+        var upper=PathFor("saved.CURVEWARP");
+        File.Copy(path,upper);
+        Require(w.DroppedFile(new DataObject(DataFormats.FileDrop,new[]{upper}),DragDropEffects.Copy)==upper,
+            "Uppercase session extension");
+        await w.OpenDroppedFile(upper,_=>throw new Exception("Unexpected original lookup"));
+        Require(w.List.Items.Count==3 && !w.HasUnsavedWork,"Drop session onto empty canvas and auto-open adjacent original");
+        await w.OpenDroppedFile(file);
+        w.AntiAlias.IsChecked=!w.AntiAlias.IsChecked;
+        var replacing=w.OpenDroppedFile(PathFor("full.png"));
+        Click(w.LeaveDiscard);
+        await replacing;
+        Require(w.Metadata.Text.Contains("full.png") && !w.HasUnsavedWork,"Replace photo after discard");
+        var other=w.Canvas.State;
+        var moved=Directory.CreateDirectory(PathFor("moved")).FullName;
+        var movedSession=Path.Combine(moved,"renamed.curvewarp");
+        File.Copy(path,movedSession);
+        var sibling=Path.Combine(moved,"photo.png");
+        async Task ExpectPrompt(string reason)
+        {
+            bool asked=false;
+            await w.OpenDroppedFile(movedSession,_=>{ asked=true; return null; });
+            Require(asked && w.Canvas.State==other && !w.HasUnsavedWork,reason);
+            CheckSaveDefaults(directory,"full.curvewarp");
+        }
+        await ExpectPrompt("Missing original offers manual location");
+        File.WriteAllText(sibling,"broken image");
+        await ExpectPrompt("Unreadable original offers manual location");
+        File.Copy(PathFor("full.png"),sibling,true);
+        await ExpectPrompt("Wrong same-name image offers manual location");
+        var renamed=PathFor("summer.trip.png");
+        File.Copy(file,renamed);
+        await w.OpenSessionFile(movedSession,_=>renamed);
+        CheckSaveDefaults(directory,"summer.trip.curvewarp");
+        Require(w.Metadata.Text.Contains("summer.trip.png") && !w.Metadata.Text.Contains(directory),
+            "Show only the selected photo name");
+        await w.OpenSessionFile(movedSession,_=>throw new Exception("Already open"));
+        CheckSaveDefaults(directory,"summer.trip.curvewarp");
+        var separate=Path.Combine(moved,"separate.curvewarp");
+        Require(await w.SaveSessionFile(separate) && SessionFile.Open(separate).OriginalName=="summer.trip.png",
+            "Save only the original basename");
+        CheckSaveDefaults(directory,"summer.trip.curvewarp");
+        await w.OpenDroppedFile(PathFor("full.png"));
+        File.Copy(file,sibling,true);
+        await w.OpenSessionFile(movedSession,_=>throw new Exception("Unexpected original lookup"));
+        Require(w.Canvas.State!=other && w.List.Items.Count==3 && w.Metadata.Text.Contains("photo.png") &&
+            w.Canvas.State!.Photo.Original.SequenceEqual(photo.Original) && !w.HasUnsavedWork,
+            "Moved session reopens neighboring original despite different open photo");
+        CheckSaveDefaults(moved,"photo.curvewarp");
+        Console.WriteLine("PASS session and export defaults for opened, relocated and adjacent originals");
+        w.ClearSession();
+        await w.OpenDroppedFile(PathFor("full.png"));
+        other=w.Canvas.State;
+        Console.WriteLine("PASS neighboring original, moved pair and manual fallback");
+        var damaged=PathFor("damaged.curvewarp");
+        File.WriteAllText(damaged,"invalid session");
+        await w.OpenDroppedFile(damaged,_=>file);
+        Require(w.Canvas.State==other && w.Metadata.Text.Contains("full.png"),"Refuse damaged session drop");
         w.Close();
+        Console.WriteLine("PASS session drops, unsaved work, locating original and invalid files");
         Console.WriteLine("PASS Desktop workspace, draft, Save/Discard/Cancel, cancelled and failed saves, history and output.");
     }
 }

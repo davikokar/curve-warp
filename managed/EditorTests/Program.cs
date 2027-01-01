@@ -863,6 +863,10 @@ static class Program
         window.UpdatePointer(hover);
         Check(window.Canvas.Guide?.Start==new Point(1350,350) && window.Canvas.Cursor==Cursors.Cross &&
             window.Canvas.Draft!.Parts.Length==1,"canvas Backspace removes point and resumes guide");
+        window.DrawClick(new(850,450),1);
+        Check(window.Canvas.Draft!.Parts[^1].A==new Point(1350,350) &&
+            window.Canvas.Draft.Parts[^1].D==new Point(850,450),"resume drawing after Backspace");
+        RoutedKey(Key.Back,true,window.Canvas);
         RoutedKey(Key.Back,true,window.Canvas);
         Check(window.Canvas.Draft==null &&
             window.Canvas.First==new Point(150,350) && !window.CanFinish,"backspace to first anchor");
@@ -1249,16 +1253,18 @@ static class Program
         var onLine=window.Canvas.View.Screen(bend.Parts[1].At(.5));
         Check(window.Canvas.Cursor==Cursors.Arrow && !window.PanGesture(MouseButton.Left) &&
             window.PanGesture(MouseButton.Right),"explicit pan gestures only");
-        RoutedKey(Key.Space,true);
-        Check(window.Canvas.Cursor==CanvasCursors.OpenHand && window.PanGesture(MouseButton.Left),"Space palm");
-        window.BeginPan(onLine,MouseButton.Left);
-        RoutedKey(Key.Space,false);
-        Check(window.Canvas.Cursor==CanvasCursors.OpenHand,"captured pan keeps palm");
-        var shiftPan=new Point(20,10)*(1/dpi);
-        window.FinishPan(onLine+shiftPan,MouseButton.Left);
-        Check(window.Canvas.Cursor==Cursors.Arrow && window.Canvas.State==approximate,"pan over stroke");
+        Check(!window.HandleShortcut(Key.Space,0) && !window.HandleShortcut(Key.Back,0) &&
+            !window.PanGesture(MouseButton.Left),"no keyboard pan");
         var background=window.Canvas.View.Screen(new(770,820));
         Check(window.AnchorMenu(background)==null,"background allows right pan");
+        window.BeginPan(background,MouseButton.Left);
+        Check(window.Canvas.Cursor==Cursors.Arrow,"left drag cannot pan");
+        window.BeginPan(background,MouseButton.Right);
+        window.FinishPan(background,MouseButton.Left);
+        Check(window.Canvas.Cursor==CanvasCursors.OpenHand,"captured right pan keeps palm");
+        var shiftPan=new Point(20,10)*(1/dpi);
+        window.FinishPan(background+shiftPan,MouseButton.Right);
+        Check(window.Canvas.Cursor==Cursors.Arrow && window.Canvas.State==approximate,"right pan ends");
         window.BeginPan(background,MouseButton.Right);
         window.FinishPan(background-shiftPan,MouseButton.Right);
         var menuView=window.Canvas.View;
@@ -1269,8 +1275,8 @@ static class Program
         Check(window.Canvas.Cursor==CanvasCursors.MoveAnchor,"interior anchor move cursor");
         window.UpdatePointer(background);
         Check(window.Canvas.Cursor==Cursors.Arrow,"background restores arrow");
-        Check(window.AnchorMenu(jointPoint)?.Items.OfType<MenuItem>().Any(i=>Equals(i.Header,"Remove anchor"))==true,
-            "right press on anchor opens edit menu");
+        Check(window.AnchorMenu(jointPoint)?.Items.OfType<MenuItem>().Any(i=>Equals(i.Header,"Remove anchor") && i.IsEnabled)==true,
+            "bound interior anchor offers removal");
         window.MovePan(jointPoint+shiftPan);
         Check(window.Canvas.View==menuView && window.Canvas.Cursor==Cursors.Arrow,"menu does not pan");
         Press(window.Overlays);
@@ -1480,6 +1486,22 @@ static class Program
         Drain();
         Check(window.Canvas.State!.Features[0].Path.Parts.Length==2 && window.Canvas.State.Map==both.Map,
             "bound insertion");
+        var insertedPath=window.Canvas.State!.Features[0].Path;
+        window.ConfirmDeletion=_=>throw new Exception("Anchor Delete requested curve deletion");
+        foreach (var tip in new[]{insertedPath.Parts[0].A,insertedPath.Parts[^1].D})
+        {
+            window.UpdatePointer(window.Canvas.View.Screen(tip));
+            RoutedKey(Key.Delete,true,window.Canvas);
+            Check(window.Canvas.State.Features[0].Path==insertedPath,"Delete ignores bound endpoints");
+        }
+        window.UpdatePointer(window.Canvas.View.Screen(insertedPath.Parts[1].A));
+        RoutedKey(Key.Delete,true,window.Canvas);
+        Drain();
+        Check(window.Canvas.State.Features.Length==2 && window.Canvas.State.Features[0].Path.Parts.Length==1,
+            "Delete removes hovered bound anchor");
+        Press(window.Undo);
+        Check(window.Canvas.State.Features[0].Path==insertedPath,"Undo restores hovered anchor");
+        window.ConfirmDeletion=null;
         window.ChangeTrace(p=>p.ConvertJoin(1,Tangent.Corner));
         Drain();
         Check(window.Canvas.State.Features[0].Path.Mode(1)==Tangent.Corner,"change type");
@@ -1501,6 +1523,7 @@ static class Program
         Check(question?.Contains("curve 2")==true && window.Canvas.State==prior && window.Canvas.Selected==0,
             "cancel another row's deletion");
         question=null;
+        window.UpdatePointer(null);
         Check(window.HandleShortcut(Key.Delete,0) && question?.Contains("curve 1")==true &&
             window.Canvas.State==prior,"Delete shortcut asks before removing selection");
         window.ConfirmDeletion=_=>true;
@@ -1618,7 +1641,7 @@ static class Program
         Check(window.Status.Text.Contains(full),"export reports saved location");
         string? exportError=null;
         AwaitFile(window.SaveFull(full,reason=>exportError=reason));
-        Check(exportError?.Contains("never replaced")==true && window.FullExport.IsEnabled,
+        Check(exportError?.Contains("requires confirmation")==true && window.FullExport.IsEnabled,
             "existing file gives actionable export error");
         var missing=Path.Combine(Path.GetDirectoryName(full)!,"missing","test.png");
         exportError=null;
@@ -1704,6 +1727,12 @@ static class Program
         Drain();
         Check(window.Canvas.State!.Features.Length==2 && window.Canvas.State.Features[^1].Path.Parts.Length==2,
             "single click inside last square finishes extension without an extra anchor");
+        foreach (var endPoint in new[]{new Point(120,510),new Point(950,540)})
+        {
+            var menu=window.AnchorMenu(window.Canvas.View.Screen(endPoint));
+            Check(menu!=null && !menu.Items.OfType<MenuItem>().Any(i=>Equals(i.Header,"Remove anchor")),
+                "bound endpoints omit removal");
+        }
         Press(window.Undo);
         Check(ContinueAt(new(830,520))==null,"no extension at interior join");
         window.InsertAnchor(0,.5);

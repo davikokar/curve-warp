@@ -48,6 +48,7 @@ public partial class Editor : Window
         inspectionOnly=!edit;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         FilePanel.Visibility=Visibility.Collapsed;
+        Canvas.AllowDrop=false;
         if (edit)
         {
             HostApply.Visibility=Visibility.Visible;
@@ -74,7 +75,7 @@ public partial class Editor : Window
         Title=$"Curve Warp — Photoshop · {photo.Width} × {photo.Height} px · RGB8 "+
             (edit ? "preview only · Discard returns without changes" : "inspection");
         Refresh(edit ? "Choose Draw line or Draw protection. Discard returns without changes."
-            : "Read-only · Wheel to zoom, drag to pan. Ctrl+1 for full resolution. Esc returns to Photoshop.");
+            : "Read-only · Wheel to zoom, right-drag to pan. Ctrl+1 for full resolution. Esc returns to Photoshop.");
     }
 
     internal byte DiagnosticMode { get; private set; }
@@ -199,11 +200,57 @@ public partial class Editor : Window
 
     private async void Open(object sender,RoutedEventArgs e)
     {
-        if (capture!=null || loading || busy || drag!=null || pan!=null || referenceDrag>=0) return;
+        if (capture!=null || !OpenPhoto.IsEnabled) return;
         var picker=new OpenFileDialog { Filter=PhotoFile.Filter };
-        if (picker.ShowDialog(this)!=true) return;
-        if (!await MayLeave()) return;
-        string path=picker.FileName;
+        if (picker.ShowDialog(this)==true) await OpenPhotoFile(picker.FileName);
+    }
+
+    internal string? DroppedFile(IDataObject data,DragDropEffects allowed)
+    {
+        if (capture!=null || !allowed.HasFlag(DragDropEffects.Copy)) return null;
+        try
+        {
+            if (data.GetData(DataFormats.FileDrop,false) is not string[] { Length:1 } paths ||
+                paths[0] is not string path || !System.IO.Path.IsPathFullyQualified(path)) return null;
+            bool accept=IsSessionPath(path) ? OpenSession.IsEnabled : OpenPhoto.IsEnabled && PhotoFile.SupportsPath(path);
+            return accept ? path : null;
+        }
+        catch (System.Runtime.InteropServices.COMException)
+        {
+            // The source can withdraw its data while the pointer is over the canvas.
+            return null;
+        }
+    }
+
+    private void FileDrag(object sender,DragEventArgs e)
+    {
+        var path=DroppedFile(e.Data,e.AllowedEffects);
+        bool accept=path!=null;
+        if (path!=null) DropText.Text=IsSessionPath(path) ? "Drop to open session" : "Drop to open photo";
+        // An empty canvas already has a centered drop instruction.
+        DropLabel.Visibility=State==null ? Visibility.Collapsed : Visibility.Visible;
+        DropHint.Visibility=accept ? Visibility.Visible : Visibility.Collapsed;
+        e.Effects=accept ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled=true;
+    }
+
+    private void FileDragLeave(object sender,DragEventArgs e) => DropHint.Visibility=Visibility.Collapsed;
+
+    private async void FileDrop(object sender,DragEventArgs e)
+    {
+        DropHint.Visibility=Visibility.Collapsed;
+        var path=DroppedFile(e.Data,e.AllowedEffects);
+        e.Effects=path==null ? DragDropEffects.None : DragDropEffects.Copy;
+        e.Handled=true;
+        if (path!=null) await OpenDroppedFile(path);
+    }
+
+    internal Task OpenDroppedFile(string path,Func<SessionFile,string?>? locate=null) =>
+        IsSessionPath(path) ? OpenSavedSession(path,locate) : OpenPhotoFile(path);
+
+    private async Task OpenPhotoFile(string path)
+    {
+        if (capture!=null || !OpenPhoto.IsEnabled || !await MayLeave()) return;
         await RunSessionWork(Work.Open,"Opening preview…",async token=>
         {
             var frame=await Task.Run(()=>
@@ -212,15 +259,16 @@ public partial class Editor : Window
                 return new Frame(new Session(photo),PhotoFile.Bitmap(photo,photo.Original));
             },token);
             token.ThrowIfCancellationRequested();
-            SetPhoto(frame.State,frame.Image,picker.SafeFileName);
+            SetPhoto(frame.State,frame.Image,path);
             return "Choose Draw line or Draw protection in the Drawing panel.";
         });
     }
 
-    internal void SetPhoto(Session session,BitmapSource original,string name)
+    internal void SetPhoto(Session session,BitmapSource original,string path)
     {
         savedEdit=null;
-        photoName=name;
+        photoPath=path;
+        string name=System.IO.Path.GetFileName(path);
         Title="Curve Warp";
         queue.Cancel();
         StopPreparation();
@@ -974,7 +1022,6 @@ public partial class Editor : Window
         switch (action)
         {
             case Command.Help when HelpButton.IsEnabled: ToggleShortcuts(this,e); break;
-            case Command.Pan when State!=null: spaceHeld=true; UpdateCursor(); break;
             case Command.Baseline when Baseline.IsEnabled: ShowBaseline(this,e); break;
             case Command.Save when SaveSession.IsEnabled || RadiusPending: StoreSession(this,e); break;
             case Command.Open when OpenPhoto.IsEnabled: Open(this,e); break;
@@ -984,7 +1031,7 @@ public partial class Editor : Window
             case Command.RemoveLastAnchor when drawing && Idle && Canvas.First!=null && !RadiusPending:
                 RemoveLastAnchor();
                 break;
-            case Command.Delete when List.IsEnabled && Canvas.Selected>=0: RequestDelete(Canvas.Selected); break;
+            case Command.Delete: return DeleteAtPointer();
             case Command.Finish when Canvas.References!=null && TwoPoints.IsEnabled: ReferenceCommand(this,e); break;
             case Command.Finish when CanFinish: Complete(); break;
             case Command.Escape:
@@ -1012,12 +1059,6 @@ public partial class Editor : Window
     {
         if (e.Key is Key.LeftShift or Key.RightShift or Key.LeftCtrl or Key.RightCtrl) UpdateCursor();
         if (e.Key is Key.I or Key.LeftCtrl or Key.RightCtrl) HideBaseline(sender,e);
-        if (e.Key==Key.Space && spaceHeld)
-        {
-            spaceHeld=false;
-            UpdateCursor();
-            e.Handled=true;
-        }
         if (ReleaseComparison(e.Key)) e.Handled=true;
     }
 }
